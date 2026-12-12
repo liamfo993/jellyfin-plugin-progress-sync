@@ -57,6 +57,9 @@ jobs:
       - name: Test music visibility controls
         run: node --test Jellyfin.Plugin.ProgressSync.Tests/MusicVisibility.test.cjs
 
+      - name: Test hide automation page
+        run: node --test Jellyfin.Plugin.ProgressSync.Tests/PersonalVisibilityAutomationPage.test.cjs
+
       - name: Test Watch History ratings
         run: node --test Jellyfin.Plugin.ProgressSync.Tests/WatchHistoryRatings.test.cjs Jellyfin.Plugin.ProgressSync.Tests/RatingsPage.test.cjs
 

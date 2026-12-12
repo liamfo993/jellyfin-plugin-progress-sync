@@ -167,6 +167,21 @@ existing heart button to favorite music; this does not change shuffle frequency.
 Personally hidden movies and series appear in the **Hidden movies and series** tab, where they can
 also be unhidden. Artwork is displayed when available, with an icon otherwise.
 
+Administrators can use the **Hide automation** tab to select users and a threshold of at least two
+personal song or album hides. A new hide can add matching music to an administrator review queue;
+existing hides count toward the threshold, but enabling or changing settings does not itself queue
+anything. Nothing is deleted automatically. An administrator may dismiss an entry or explicitly
+approve permanent deletion. Approving an album deletes its songs individually through Jellyfin,
+not the album folder. Only existing local song files can be deleted; every album song is checked
+before deletion starts. A deletion can be partially completed if a later file fails; check the
+server logs and remaining files before retrying.
+
+The same tab can copy new personal song, album, movie and series hides from selected users to a
+shared account. Existing hides are not copied when settings change. A synced hide is removed when
+none of the selected source users still hides the item; an independent hide on the shared account
+is preserved. The shared account can also unhide an item manually, and a later new source hide can
+hide it again. As with other personal hides, Jellyfin Web requires File Transformation.
+
 ### Watch history
 
 Expand a user on **Watch History** to see up to 25 completed movies and 25 completed episodes,

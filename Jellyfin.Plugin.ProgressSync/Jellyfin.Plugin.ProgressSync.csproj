@@ -54,6 +54,10 @@
     <EmbeddedResource Include="Pages\MediaVisibility.html" />
     <None Remove="Pages\MediaVisibility.js" />
     <EmbeddedResource Include="Pages\MediaVisibility.js" />
+    <None Remove="Pages\PersonalVisibilityAutomation.html" />
+    <EmbeddedResource Include="Pages\PersonalVisibilityAutomation.html" />
+    <None Remove="Pages\PersonalVisibilityAutomation.js" />
+    <EmbeddedResource Include="Pages\PersonalVisibilityAutomation.js" />
     <None Remove="Pages\ProgressSync.js" />
     <EmbeddedResource Include="Pages\ProgressSync.js" />
   </ItemGroup>

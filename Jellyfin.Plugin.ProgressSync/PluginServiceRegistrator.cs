@@ -19,6 +19,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ConcurrentStreamLimitStore>();
         serviceCollection.AddSingleton<MediaVisibilityStore>();
         serviceCollection.AddSingleton<MediaVisibilityService>();
+        serviceCollection.AddSingleton<PersonalVisibilityAutomationService>();
         serviceCollection.AddSingleton<PushoverNotificationStore>();
         serviceCollection.AddSingleton<WatchHistoryMenuStore>();
         serviceCollection.AddSingleton<WatchHistoryVisibilityStore>();

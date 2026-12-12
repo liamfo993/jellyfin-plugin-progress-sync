@@ -16,6 +16,7 @@ using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Jellyfin.Plugin.ProgressSync.Api;
 
@@ -29,6 +30,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
     private readonly ILibraryManager _library;
     private readonly MediaVisibilityStore _store;
     private readonly MediaVisibilityService _service;
+    private readonly PersonalVisibilityAutomationService? _automation;
 
     /// <summary>Initializes a new instance of the <see cref="PersonalMusicVisibilityController"/> class.</summary>
     /// <param name="users">The user manager.</param>
@@ -41,6 +43,19 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         _library = library;
         _store = store;
         _service = service;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PersonalMusicVisibilityController"/> class with automation.</summary>
+    /// <param name="users">The user manager.</param>
+    /// <param name="library">The library manager.</param>
+    /// <param name="store">The visibility store.</param>
+    /// <param name="service">The visibility service.</param>
+    /// <param name="automation">The personal visibility automation service.</param>
+    [ActivatorUtilitiesConstructor]
+    public PersonalMusicVisibilityController(IUserManager users, ILibraryManager library, MediaVisibilityStore store, MediaVisibilityService service, PersonalVisibilityAutomationService automation)
+        : this(users, library, store, service)
+    {
+        _automation = automation;
     }
 
     /// <summary>Lists the caller's personal music hides.</summary>
@@ -125,7 +140,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             return NotFound();
         }
 
-        var rule = _store.AddPersonal(new MediaVisibilityRule(
+        var proposedRule = new MediaVisibilityRule(
             Guid.NewGuid(), item.Id, user.Id, null, null, null, null, DateTime.UtcNow)
         {
             PersonalItemName = item.Name,
@@ -137,7 +152,21 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
                 Series => "Series",
                 _ => throw new InvalidOperationException("Unsupported personal visibility item.")
             }
-        });
+        };
+        var rule = _store.AddPersonal(proposedRule);
+        if (_automation is not null && rule.Id == proposedRule.Id)
+        {
+            try
+            {
+                await _automation.OnHideAsync(rule, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                _store.RemovePersonal(rule.Id, user.Id);
+                throw;
+            }
+        }
+
         await _service.ApplyAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         return ToDto(rule, user);
     }
@@ -162,13 +191,24 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             return NotFound();
         }
 
+        MediaVisibilityRule? removedSync = null;
         try
         {
+            if (_automation is not null)
+            {
+                removedSync = await _automation.OnUnhideAsync(rule, cancellationToken).ConfigureAwait(false);
+            }
+
             await _service.ApplyAsync([rule.ItemId], cancellationToken).ConfigureAwait(false);
         }
         catch
         {
             _store.AddPersonal(rule);
+            if (removedSync is not null)
+            {
+                _store.AddPersonal(removedSync);
+            }
+
             throw;
         }
 

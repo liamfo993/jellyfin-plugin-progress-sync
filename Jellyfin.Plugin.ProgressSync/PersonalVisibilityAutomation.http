@@ -1,0 +1,32 @@
+@baseUrl = http://localhost:8096
+@adminToken = replace-with-admin-token
+@sourceUserId = 00000000-0000-0000-0000-000000000001
+@secondUserId = 00000000-0000-0000-0000-000000000002
+@targetUserId = 00000000-0000-0000-0000-000000000003
+@reviewedItemId = 00000000-0000-0000-0000-000000000004
+
+### Read settings and review queue
+GET {{baseUrl}}/ProgressSync/Admin/PersonalVisibilityAutomation
+X-Emby-Token: {{adminToken}}
+
+### Configure review and shared-account synchronization
+PUT {{baseUrl}}/ProgressSync/Admin/PersonalVisibilityAutomation
+X-Emby-Token: {{adminToken}}
+Content-Type: application/json
+
+{
+  "ReviewEnabled": true,
+  "ReviewUserIds": ["{{sourceUserId}}", "{{secondUserId}}"],
+  "Threshold": 2,
+  "SyncEnabled": true,
+  "SourceUserIds": ["{{sourceUserId}}", "{{secondUserId}}"],
+  "TargetUserId": "{{targetUserId}}"
+}
+
+### Dismiss a reviewed item
+POST {{baseUrl}}/ProgressSync/Admin/PersonalVisibilityAutomation/Review/{{reviewedItemId}}/Dismiss
+X-Emby-Token: {{adminToken}}
+
+### Permanently delete a reviewed item and, for an album, its tracks
+POST {{baseUrl}}/ProgressSync/Admin/PersonalVisibilityAutomation/Review/{{reviewedItemId}}/Delete
+X-Emby-Token: {{adminToken}}

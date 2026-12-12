@@ -9,7 +9,8 @@ function getTabs() {
         { href: configurationPageUrl('Notifications'), name: 'Notifications' },
         { href: configurationPageUrl('ProgressSync'), name: 'Progress sync' },
         { href: configurationPageUrl('MediaVisibility'), name: 'Media visibility' },
-        { href: configurationPageUrl('Ratings'), name: 'Ratings' }
+        { href: configurationPageUrl('Ratings'), name: 'Ratings' },
+        { href: configurationPageUrl('PersonalVisibilityAutomation'), name: 'Hide automation' }
     ];
 }
 

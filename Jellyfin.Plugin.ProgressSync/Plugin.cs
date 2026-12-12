@@ -97,6 +97,16 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             },
             new PluginPageInfo
             {
+                Name = "PersonalVisibilityAutomation",
+                EmbeddedResourcePath = GetType().Namespace + ".Pages.PersonalVisibilityAutomation.html"
+            },
+            new PluginPageInfo
+            {
+                Name = "PersonalVisibilityAutomation.js",
+                EmbeddedResourcePath = GetType().Namespace + ".Pages.PersonalVisibilityAutomation.js"
+            },
+            new PluginPageInfo
+            {
                 Name = "ProgressSync.js",
                 EmbeddedResourcePath = GetType().Namespace + ".Pages.ProgressSync.js"
             },

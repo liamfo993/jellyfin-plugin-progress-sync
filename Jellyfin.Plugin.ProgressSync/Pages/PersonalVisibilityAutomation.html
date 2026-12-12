@@ -1,0 +1,63 @@
+<div data-role="page" class="page type-interior pluginConfigurationPage withTabs"
+     data-controller="__plugin/PersonalVisibilityAutomation.js">
+    <style>
+        #progressSyncHideAutomation .ps-panel {
+            padding: 1.25em;
+            margin-bottom: 1.25em;
+            border: 1px solid rgba(255,255,255,.1);
+            border-radius: 12px;
+            background: rgba(255,255,255,.055);
+        }
+        #progressSyncHideAutomation .ps-field { display: grid; gap: .4em; margin: 1em 0; }
+        #progressSyncHideAutomation .ps-field select,
+        #progressSyncHideAutomation .ps-field input { width: 100%; box-sizing: border-box; }
+        #progressSyncHideAutomation .ps-status { min-height: 1.5em; margin: .8em 0; }
+        #progressSyncHideAutomation .ps-review-item {
+            display: flex; flex-wrap: wrap; align-items: center; gap: .8em;
+            padding: .9em; margin: .7em 0; border: 1px solid rgba(255,255,255,.1); border-radius: 9px;
+        }
+        #progressSyncHideAutomation .ps-review-details { flex: 1 1 220px; overflow-wrap: anywhere; }
+        #progressSyncHideAutomation fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    </style>
+    <div id="progressSyncHideAutomation" data-role="content">
+        <div class="content-primary">
+            <section class="ps-panel">
+                <h1>Hide automation</h1>
+                <p class="fieldDescription">Configure personal hide review and synchronization independently of media visibility rules.</p>
+                <form id="psHideAutomationForm">
+                    <fieldset id="psHideAutomationFields" disabled>
+                        <h2 class="sectionTitle">Hide review</h2>
+                        <label><input id="psHideReviewEnabled" type="checkbox"> <span>Enable hide review</span></label>
+                        <label class="ps-field">
+                            <span class="fieldDescription">Review users (select multiple)</span>
+                            <select id="psHideReviewUsers" class="emby-select" multiple size="5"></select>
+                        </label>
+                        <label class="ps-field">
+                            <span class="fieldDescription">Number of hides required for review (at least 2)</span>
+                            <input id="psHideThreshold" class="emby-input" type="number" min="2" step="1" required>
+                        </label>
+                        <p class="fieldDescription">When review is enabled, approving deletion of an album permanently deletes its tracks as well.</p>
+                        <h2 class="sectionTitle">Hide sync</h2>
+                        <label><input id="psHideSyncEnabled" type="checkbox"> <span>Enable hide sync</span></label>
+                        <label class="ps-field">
+                            <span class="fieldDescription">Source users (select multiple)</span>
+                            <select id="psHideSourceUsers" class="emby-select" multiple size="5"></select>
+                        </label>
+                        <label class="ps-field">
+                            <span class="fieldDescription">Shared target user</span>
+                            <select id="psHideTargetUser" class="emby-select"></select>
+                        </label>
+                        <p class="fieldDescription">Sync applies only to new hides. The shared user can manually unhide items. Changes to these settings do not update older synced hides.</p>
+                        <button id="psHideAutomationSave" type="submit" class="emby-button raised button-submit"><span>Save settings</span></button>
+                    </fieldset>
+                </form>
+                <p id="psHideAutomationStatus" class="fieldDescription ps-status" role="status" aria-live="polite"></p>
+            </section>
+            <section class="ps-panel">
+                <h2 class="sectionTitle">Items for review</h2>
+                <p id="psHideReviewStatus" class="fieldDescription ps-status" role="status" aria-live="polite"></p>
+                <div id="psHideReviewItems"></div>
+            </section>
+        </div>
+    </div>
+</div>
