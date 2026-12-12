@@ -279,13 +279,14 @@ test('hidden movies and series show artwork and unhide only the selected rule', 
     assert.equal(tab.textContent, 'Hidden movies and series (1)');
 });
 
-test('unhide all removes every hidden rule with progress and keeps failures', async () => {
+test('selected hidden items are unhidden with progress and failures stay selectable', async () => {
     const calls = [];
     const { dialogElements } = setup(false, route => {
         if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'alice', Name: 'Alice' }];
         if (route.endsWith('/PersonalVideoVisibility')) return [
             { Id: 'a', ItemId: 'm1', ItemName: 'A', ItemType: 'Movie' },
-            { Id: 'b', ItemId: 'm2', ItemName: 'B', ItemType: 'Movie' }
+            { Id: 'b', ItemId: 'm2', ItemName: 'B', ItemType: 'Movie' },
+            { Id: 'c', ItemId: 'm3', ItemName: 'C', ItemType: 'Movie' }
         ];
         return [];
     }, fakeTimers(), 'alice', async request => {
@@ -298,14 +299,23 @@ test('unhide all removes every hidden rule with progress and keeps failures', as
     alice.listeners.toggle();
     await new Promise(resolve => setImmediate(resolve));
     const grid = alice.children[1].children[8];
-    const [button] = grid.children[0].children;
-    assert.equal(button.textContent, 'Unhide all (2)');
-    await button.listeners.click();
+    const [, unhide] = grid.children[0].children;
+    assert.equal(unhide.textContent, 'Unhide selected (0)');
+    assert.equal(unhide.disabled, true);
+    const checkbox = index => grid.children[index].children[1].children[4].children[0];
+    checkbox(1).checked = true;
+    checkbox(1).listeners.change();
+    checkbox(2).checked = true;
+    checkbox(2).listeners.change();
+    assert.equal(unhide.textContent, 'Unhide selected (2)');
+    await unhide.listeners.click();
     assert.deepEqual(calls.map(call => call.url), [
         'ProgressSync/PersonalVideoVisibility/a', 'ProgressSync/PersonalVideoVisibility/b']);
-    assert.equal(grid.children.length, 2);
+    assert.equal(grid.children.length, 3);
     assert.equal(grid.children[1].children[1].children[0].textContent, 'B');
-    assert.match(grid.children[0].children[1].textContent, /Could not unhide 1 item/);
+    assert.equal(grid.children[2].children[1].children[0].textContent, 'C');
+    assert.match(grid.children[0].children[2].textContent, /Could not unhide 1 item/);
+    assert.equal(grid.children[0].children[1].textContent, 'Unhide selected (0)');
 });
 
 test('uses a fullscreen dialog on compact layouts', () => {

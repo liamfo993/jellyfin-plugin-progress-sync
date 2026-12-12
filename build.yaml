@@ -18,5 +18,4 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Show a loading indicator while unhiding items in Watch History.
-  Add an Unhide all button to your hidden music and hidden movies and series tabs.
+  Replace Unhide all with checkboxes and an Unhide selected button in your hidden music and hidden movies and series tabs.

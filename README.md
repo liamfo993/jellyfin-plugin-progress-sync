@@ -170,7 +170,7 @@ does not override an administrator's visibility rule or other access restriction
 shows available artwork, or a music icon when the image cannot be loaded. Use Jellyfin's
 existing heart button to favorite music; this does not change shuffle frequency.
 Personally hidden movies and series appear in the **Hidden movies and series** tab, where they can
-also be unhidden, one at a time or with **Unhide all**, with progress shown. Artwork is displayed when available, with an icon otherwise. If you have permission
+also be unhidden, one at a time or by ticking several items and choosing **Unhide selected**, with progress shown. Artwork is displayed when available, with an icon otherwise. If you have permission
 to see another user's Watch History, their hidden tabs are read-only and show items you can access.
 They also show items you have personally hidden, using the details saved in your own hide rule. This
 lets a source user see matching synced hides on the target. You can hide an accessible item for

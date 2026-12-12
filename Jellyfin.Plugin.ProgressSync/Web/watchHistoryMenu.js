@@ -329,7 +329,12 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             return;
         }
 
-        if (canUnhide) view.grid.appendChild(createBulkUnhide(view, rules, route, notice));
+        const selected = new Set();
+        const bulk = canUnhide ? createBulkUnhide(view, rules, route, notice, selected) : null;
+        if (bulk) {
+            view.grid.appendChild(bulk.bar);
+            bulk.update();
+        }
 
         for (const rule of rules) {
             const card = document.createElement('div');
@@ -392,7 +397,17 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                         console.warn('[ProgressSync]', 'could not unhide item', error);
                     }
                 });
-                details.append(button, message);
+                const label = document.createElement('label');
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.setAttribute('aria-label', 'Select ' + rule.ItemName);
+                checkbox.addEventListener('change', function () {
+                    if (checkbox.checked) selected.add(rule.Id); else selected.delete(rule.Id);
+                    bulk.update();
+                });
+                bulk.register(checkbox);
+                label.append(checkbox, 'Select');
+                details.append(button, message, label);
             } else if (rule.IsHiddenForViewer) {
                 const hidden = document.createElement('span');
                 hidden.textContent = 'Hidden for you';
@@ -448,50 +463,75 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         return element;
     }
 
-    function createBulkUnhide(view, rules, route, notice) {
+    function createBulkUnhide(view, rules, route, notice, selected) {
         const bar = document.createElement('div');
         bar.className = 'ps-wh-bulk';
+        const selectAll = document.createElement('button');
+        selectAll.type = 'button';
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = 'Unhide all (' + rules.length + ')';
         const message = document.createElement('span');
         message.setAttribute('role', 'status');
         message.setAttribute('aria-live', 'polite');
         message.textContent = notice || '';
+        const checkboxes = [];
+        let busy = false;
+
+        function update() {
+            selectAll.textContent = selected.size === rules.length ? 'Clear selection' : 'Select all';
+            button.textContent = 'Unhide selected (' + selected.size + ')';
+            button.disabled = busy || selected.size === 0;
+            selectAll.disabled = busy;
+            for (const checkbox of checkboxes) checkbox.disabled = busy;
+        }
+
+        selectAll.addEventListener('click', function () {
+            const all = selected.size !== rules.length;
+            selected.clear();
+            if (all) rules.forEach(rule => selected.add(rule.Id));
+            for (const checkbox of checkboxes) checkbox.checked = all;
+            update();
+        });
         button.addEventListener('click', async function () {
-            if (button.disabled) return;
-            button.disabled = true;
+            if (busy || !selected.size) return;
+            const targets = rules.filter(rule => selected.has(rule.Id));
+            busy = true;
+            update();
             try {
                 const confirmed = await new Promise(resolve => {
-                    window.Dashboard.confirm('Unhide all ' + rules.length + ' item(s) for your account?', 'Unhide all', resolve);
+                    window.Dashboard.confirm('Unhide ' + targets.length + ' selected item(s) for your account?', 'Unhide selected', resolve);
                 });
                 if (!confirmed) return;
                 button.setAttribute('aria-busy', 'true');
-                const remaining = [];
-                for (let index = 0; index < rules.length; index++) {
-                    button.replaceChildren(spinner(), 'Unhiding ' + (index + 1) + ' of ' + rules.length + '…');
+                const failed = new Set();
+                for (let index = 0; index < targets.length; index++) {
+                    button.replaceChildren(spinner(), 'Unhiding ' + (index + 1) + ' of ' + targets.length + '…');
                     try {
                         await apiClient.ajax({
                             type: 'DELETE',
-                            url: apiClient.getUrl(route + '/' + encodeURIComponent(rules[index].Id))
+                            url: apiClient.getUrl(route + '/' + encodeURIComponent(targets[index].Id))
                         });
                     } catch (error) {
-                        remaining.push(rules[index]);
+                        failed.add(targets[index].Id);
                         console.warn('[ProgressSync]', 'could not unhide item', error);
                     }
                 }
-                renderHiddenRules(view, remaining, route, true,
-                    remaining.length ? 'Could not unhide ' + remaining.length + ' item(s). Try again.' : '');
+                renderHiddenRules(view, rules.filter(rule => !selected.has(rule.Id) || failed.has(rule.Id)), route, true,
+                    failed.size ? 'Could not unhide ' + failed.size + ' item(s). Try again.' : '');
             } finally {
                 if (bar.isConnected) {
-                    button.disabled = false;
+                    busy = false;
                     button.setAttribute('aria-busy', 'false');
-                    button.textContent = 'Unhide all (' + rules.length + ')';
+                    update();
                 }
             }
         });
-        bar.append(button, message);
-        return bar;
+        bar.append(selectAll, button, message);
+        return {
+            bar,
+            update,
+            register(checkbox) { checkboxes.push(checkbox); }
+        };
     }
 
     function showTab(selectedView, views) {
