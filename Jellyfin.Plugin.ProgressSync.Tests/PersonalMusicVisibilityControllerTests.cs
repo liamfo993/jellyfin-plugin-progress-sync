@@ -130,6 +130,29 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task UserHides_RequireHistoryPermissionAndViewerItemAccess()
+    {
+        var movie = _server.AddItem(new Movie { Id = Guid.NewGuid(), Name = "Movie" });
+        var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });
+        var visibility = new WatchHistoryVisibilityStore(Path.Combine(_dir, "history.json"), NullLogger<WatchHistoryVisibilityStore>.Instance);
+        var token = TestContext.Current.CancellationToken;
+        await As(_bob).HideVideo(movie.Id, token);
+        await As(_bob).Hide(song.Id, token);
+        var alice = As(_alice);
+        Assert.Equal(2, alice.GetUserHides(_bob.Id, visibility).Value!.Count);
+        _server.Hidden.Add((_alice.Id, song.Id));
+        Assert.Equal(movie.Id, Assert.Single(alice.GetUserHides(_bob.Id, visibility).Value!).ItemId);
+
+        visibility.Save(new WatchHistoryVisibilitySettings(true, []));
+        Assert.Equal(404, Status(alice.GetUserHides(_bob.Id, visibility)));
+        Assert.Equal(403, Status(As(null).GetUserHides(_bob.Id, visibility)));
+        Assert.Equal(2, As(_bob).GetUserHides(_bob.Id, visibility).Value!.Count);
+        Assert.Equal(404, Status(alice.GetUserHides(Guid.NewGuid(), visibility)));
+        visibility.Save(new WatchHistoryVisibilitySettings(true, [new WatchHistoryVisibilityRule(_alice.Id, [_bob.Id])]));
+        Assert.Equal(movie.Id, Assert.Single(alice.GetUserHides(_bob.Id, visibility).Value!).ItemId);
+    }
+
+    [Fact]
     public async Task HideVideo_RejectsMissingUserUnsupportedAndInaccessibleItems()
     {
         var movie = _server.AddItem(new Movie { Id = Guid.NewGuid(), Name = "Movie" });

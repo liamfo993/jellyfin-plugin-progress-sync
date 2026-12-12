@@ -18,6 +18,7 @@ function setup(ajax) {
     const timers = [];
     const alerts = [];
     let detailItem;
+    let selectedItems = [];
     const next = { click() { skips++; } };
     const bar = {
         querySelector(selector) {
@@ -46,7 +47,11 @@ function setup(ajax) {
         addEventListener() {},
         getElementById() { return null; },
         querySelector(selector) { return selector === '.nowPlayingBar:not(.hide)' ? bar : null; },
-        querySelectorAll(selector) { return selector === '#nowPlayingPage' ? [page] : []; },
+        querySelectorAll(selector) {
+            if (selector === '#nowPlayingPage') return [page];
+            if (selector === '.itemSelectionPanel .chkItemSelect:checked') return selectedItems.map(item => ({ closest: () => item }));
+            return [];
+        },
         createElement(tag) {
             if (tag === 'template') {
                 return {
@@ -70,20 +75,22 @@ function setup(ajax) {
     const apiClient = {
         getCurrentUserId: () => 'user',
         getUrl: route => route,
-        getItem: async () => detailItem,
+        getItem: async (_, id) => typeof detailItem === 'function' ? detailItem(id) : detailItem,
         getJSON: async () => ({ Enabled: false }),
         ajax
     };
     const window = { ApiClient: apiClient, Dashboard: { alert: text => alerts.push(text) }, addEventListener() {} };
-    vm.runInNewContext(source.replace('})();', 'window.testMusicHideButton = musicHideButton; window.testAddMusicControls = addMusicControls; window.testHandleView = handleView;\n})();'), {
+    vm.runInNewContext(source.replace('})();', 'window.testMusicHideButton = musicHideButton; window.testAddMusicControls = addMusicControls; window.testAddSelectionHideControl = addSelectionHideControl; window.testHandleView = handleView;\n})();'), {
         window, document, console, URLSearchParams, MutationObserver: class { observe() {} },
         queueMicrotask() {}, requestAnimationFrame() {}, setTimeout(callback) { timers.push(callback); }
     });
     return {
         button: window.testMusicHideButton(() => 'song-a'),
         addControls: window.testAddMusicControls,
+        addSelectionHideControl: window.testAddSelectionHideControl,
         handleView: window.testHandleView,
         setDetailItem(item) { detailItem = item; },
+        setSelected(items) { selectedItems = items; },
         get pageButton() { return pageButton; },
         setPagePlaying(id, type = 'Audio') { pagePlayingId = id; pagePlayingType = type; },
         setPlaying(id) { playingId = id; },
@@ -95,6 +102,65 @@ function setup(ajax) {
         alerts
     };
 }
+
+test('multi-select hides supported items and reports unsupported and failed items', async () => {
+    const requests = [];
+    const ui = setup(async request => {
+        requests.push(request.url);
+        if (request.url.endsWith('/movie')) throw { status: 500 };
+    });
+    const types = { album: 'MusicAlbum', 'song-a': 'Audio', movie: 'Movie', episode: 'Episode' };
+    ui.setDetailItem(id => ({ Id: id, Type: types[id] }));
+    const items = Object.keys(types).map(id => ({
+        dataset: { id }, removed: false, remove() { this.removed = true; }
+    }));
+    ui.setSelected(items);
+    let button;
+    let closed = false;
+    const panel = {
+        matches: selector => selector === '.selectionCommandsPanel',
+        querySelectorAll: () => [],
+        querySelector: selector => selector === '.psHideSelected' ? button
+            : selector === '.btnCloseSelectionPanel' ? { click() { closed = true; } } : null,
+        appendChild: child => { button = child; }
+    };
+    ui.addSelectionHideControl(panel);
+    await button.listeners.click();
+    assert.deepEqual(requests, [
+        'ProgressSync/PersonalMusicVisibility/song-a',
+        'ProgressSync/PersonalVideoVisibility/movie',
+        'ProgressSync/PersonalMusicVisibility/album'
+    ]);
+    assert.equal(items[0].removed, true);
+    assert.equal(items[1].removed, true);
+    assert.equal(items[2].removed, false);
+    assert.equal(items[3].removed, false);
+    assert.equal(closed, true);
+    assert.equal(ui.skips, 1);
+    ui.runTimers();
+    assert.equal(ui.stops, 1);
+    assert.match(ui.alerts[0], /Hidden 2 item/);
+    assert.match(ui.alerts[0], /1 unsupported/);
+    assert.match(ui.alerts[0], /1 item\(s\) could not/);
+});
+
+test('movie and series cards offer the dislike hide action', async () => {
+    const requests = [];
+    const ui = setup(async request => { requests.push(request.url); });
+    for (const type of ['Movie', 'Series']) {
+        let button;
+        const item = {
+            tagName: 'DIV', dataset: { id: type, type }, removed: false,
+            querySelector(selector) { return selector === '.psHideVideo' ? button : null; },
+            appendChild(child) { button = child; },
+            remove() { this.removed = true; }
+        };
+        ui.addControls({ querySelectorAll: () => [item] });
+        await click(button);
+        assert.equal(item.removed, true);
+    }
+    assert.deepEqual(requests, ['ProgressSync/PersonalVideoVisibility/Movie', 'ProgressSync/PersonalVideoVisibility/Series']);
+});
 
 test('movie and series detail pages add a personal hide button without replacing sync controls', async () => {
     for (const type of ['Movie', 'Series']) {

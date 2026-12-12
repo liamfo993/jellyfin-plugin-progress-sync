@@ -152,11 +152,12 @@ function setup(compactLayout, getJSON, timers = fakeTimers(), userId = null, aja
     return { dialog, dialogElements, options };
 }
 
-test('only the current user can view and unhide their hidden music', async () => {
+test('other users hidden music can be hidden for the viewer but not unhidden for the owner', async () => {
     const calls = [];
     const { dialogElements } = setup(false, route => {
         if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'alice', Name: 'Alice' }, { Id: 'bob', Name: 'Bob' }];
         if (route.endsWith('/PersonalMusicVisibility')) return [{ Id: 'rule1', ItemId: 'song1', ArtworkItemId: 'album1', ItemName: 'Hidden song', ItemType: 'Audio' }];
+        if (route.endsWith('/PersonalVisibility/Users/bob')) return [{ Id: 'rule2', ItemId: 'song2', ItemName: 'Bob song', ItemType: 'Audio' }];
         return [];
     }, fakeTimers(), 'alice', async request => { calls.push(request); });
     await new Promise(resolve => setImmediate(resolve));
@@ -170,7 +171,13 @@ test('only the current user can view and unhide their hidden music', async () =>
     const aliceTabs = aliceContent.children[1].children;
     const hiddenTab = aliceTabs.find(tab => tab.textContent === 'Hidden music (1)');
     assert.ok(hiddenTab);
-    assert.ok(!bob.children[1].children[1].children.some(tab => tab.textContent.startsWith('Hidden music')));
+    assert.ok(bob.children[1].children[1].children.some(tab => tab.textContent === 'Hidden music (1)'));
+    const bobDetails = bob.children[1].children[7].children[0].children[1];
+    assert.equal(bobDetails.children[0].textContent, 'Bob song');
+    assert.equal(bobDetails.children[2].textContent, 'Hide for me');
+    await bobDetails.children[2].listeners.click();
+    assert.equal(calls[0].type, 'POST');
+    assert.equal(calls[0].url, 'ProgressSync/PersonalMusicVisibility/song2');
     hiddenTab.listeners.click();
     const hiddenGrid = aliceContent.children[7];
     const [artwork, details] = hiddenGrid.children[0].children;
@@ -181,8 +188,8 @@ test('only the current user can view and unhide their hidden music', async () =>
     artwork.children[0].listeners.error();
     assert.equal(artwork.children[0].textContent, 'music_note');
     await details.children[2].listeners.click();
-    assert.equal(calls[0].type, 'DELETE');
-    assert.equal(calls[0].url, 'ProgressSync/PersonalMusicVisibility/rule1');
+    assert.equal(calls[1].type, 'DELETE');
+    assert.equal(calls[1].url, 'ProgressSync/PersonalMusicVisibility/rule1');
     assert.equal(hiddenGrid.children[0].textContent, 'No personally hidden songs or albums.');
 });
 
@@ -207,7 +214,7 @@ test('hidden movies and series show artwork and unhide only the selected rule', 
     const tabs = content.children[1].children;
     const tab = tabs.find(item => item.textContent === 'Hidden movies and series (2)');
     assert.ok(tab);
-    assert.ok(!bob.children[1].children[1].children.some(item => item.textContent.startsWith('Hidden movies')));
+    assert.ok(bob.children[1].children[1].children.some(item => item.textContent === 'Hidden movies and series (0)'));
     tab.listeners.click();
     const grid = content.children[8];
     const [movieArt, movieDetails] = grid.children[0].children;

@@ -94,6 +94,34 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             .Select(rule => ToDto(rule, user)).ToList();
     }
 
+    /// <summary>Lists accessible personal hides belonging to a user whose history is visible.</summary>
+    /// <param name="userId">The history owner's user id.</param>
+    /// <param name="visibility">The watch history visibility settings.</param>
+    /// <returns>The visible personal rules.</returns>
+    [HttpGet("~/ProgressSync/PersonalVisibility/Users/{userId}")]
+    public ActionResult<IReadOnlyList<MediaVisibilityRuleDto>> GetUserHides(
+        Guid userId,
+        [FromServices] WatchHistoryVisibilityStore visibility)
+    {
+        var caller = CurrentUser();
+        if (caller is null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var owner = _users.GetUserById(userId);
+        if (owner is null || owner.HasPermission(PermissionKind.IsDisabled) || !visibility.CanView(caller.Id, owner.Id))
+        {
+            return NotFound();
+        }
+
+        return _store.Rules.Where(rule => rule.UserId == owner.Id && rule.PersonalItemName is not null
+                && rule.PersonalItemType is "Audio" or "MusicAlbum" or "Movie" or "Series")
+            .Where(rule => caller.Id == owner.Id || _library.GetItemById<BaseItem>(rule.ItemId, caller) is not null)
+            .OrderBy(rule => rule.PersonalItemName, StringComparer.OrdinalIgnoreCase)
+            .Select(rule => ToDto(rule, caller)).ToList();
+    }
+
     /// <summary>Hides an accessible song or album for the caller.</summary>
     /// <param name="itemId">The item to hide.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

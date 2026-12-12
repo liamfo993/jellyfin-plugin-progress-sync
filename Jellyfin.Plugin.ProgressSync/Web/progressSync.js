@@ -199,7 +199,10 @@
             musicControlsPending = true;
             requestAnimationFrame(function () {
                 musicControlsPending = false;
-                for (const root of musicControlRoots) addMusicControls(root);
+                for (const root of musicControlRoots) {
+                    addMusicControls(root);
+                    addSelectionHideControl(root);
+                }
                 musicControlRoots.clear();
             });
         }
@@ -207,6 +210,7 @@
     menuObserver.observe(document.body, { childList: true, subtree: true });
     refreshWatchHistoryMenu();
     addMusicControls(document);
+    addSelectionHideControl(document);
     window.addEventListener('progressSync:watchHistoryMenuChanged', function (event) {
         setWatchHistoryMenuEnabled(Boolean(event.detail && event.detail.Enabled));
     });
@@ -296,32 +300,14 @@
                     hidden = true;
                     button.title = 'Hidden for me';
                     button.setAttribute('aria-label', 'Hidden for me');
-                    if (window.Dashboard && typeof window.Dashboard.alert === 'function') {
+                    if (removeAfterHide) {
+                        removeAfterHide();
+                    } else if (window.Dashboard && typeof window.Dashboard.alert === 'function') {
                         window.Dashboard.alert('Hidden for you. To restore it, open Hidden movies and series in Watch History.');
                     }
                     return;
                 }
-                const bar = !getPlayback && document.querySelector('.nowPlayingBar:not(.hide)');
-                const playback = getPlayback ? getPlayback() : bar && {
-                    root: bar,
-                    playingSelector: '.nowPlayingBarUserDataButtons [data-itemtype="Audio"]',
-                    nextSelector: '.nextTrackButton',
-                    stopSelector: '.stopButton'
-                };
-                const playing = playback && playback.root.querySelector(playback.playingSelector);
-                if (playing && isCurrentServer(playing) && sameItemId(itemId, playing.dataset.id)) {
-                    const next = playback.root.querySelector(playback.nextSelector);
-                    if (next && !next.disabled) {
-                        next.click();
-                        setTimeout(function () {
-                            if (window.ApiClient === apiClient && sameItemId(userId, apiClient.getCurrentUserId())) {
-                                stopIfStillPlaying(playback, itemId);
-                            }
-                        }, 3000);
-                    } else {
-                        stopIfStillPlaying(playback, itemId);
-                    }
-                }
+                skipHiddenMusic(apiClient, userId, itemId, getPlayback);
                 if (removeAfterHide) removeAfterHide();
             } catch (error) {
                 showMusicError(error, video);
@@ -330,6 +316,30 @@
             }
         });
         return button;
+    }
+
+    function skipHiddenMusic(apiClient, userId, itemId, getPlayback) {
+        const bar = !getPlayback && document.querySelector('.nowPlayingBar:not(.hide)');
+        const playback = getPlayback ? getPlayback() : bar && {
+            root: bar,
+            playingSelector: '.nowPlayingBarUserDataButtons [data-itemtype="Audio"]',
+            nextSelector: '.nextTrackButton',
+            stopSelector: '.stopButton'
+        };
+        const playing = playback && playback.root.querySelector(playback.playingSelector);
+        if (playing && isCurrentServer(playing) && sameItemId(itemId, playing.dataset.id)) {
+            const next = playback.root.querySelector(playback.nextSelector);
+            if (next && !next.disabled) {
+                next.click();
+                setTimeout(function () {
+                    if (window.ApiClient === apiClient && sameItemId(userId, apiClient.getCurrentUserId())) {
+                        stopIfStillPlaying(playback, itemId);
+                    }
+                }, 3000);
+            } else {
+                stopIfStillPlaying(playback, itemId);
+            }
+        }
     }
 
     function stopIfStillPlaying(playback, itemId) {
@@ -348,16 +358,108 @@
     function addMusicControls(root) {
         if (!window.ApiClient || !window.ApiClient.getCurrentUserId()) return;
         const selector = '.card[data-type="Audio"][data-id],.card[data-type="MusicAlbum"][data-id],'
+            + '.card[data-type="Movie"][data-id],.card[data-type="Series"][data-id],'
             + '.listItem[data-type="Audio"][data-id],.listItem[data-type="MusicAlbum"][data-id]';
         const items = Array.from(root.querySelectorAll(selector));
         if (root.matches && root.matches(selector)) items.unshift(root);
         for (const item of items) {
-            if (item.tagName === 'BUTTON' || !isCurrentServer(item) || item.querySelector('.psHideMusic')) continue;
+            const video = item.dataset.type === 'Movie' || item.dataset.type === 'Series';
+            if (item.tagName === 'BUTTON' || !isCurrentServer(item)
+                || item.querySelector(video ? '.psHideVideo' : '.psHideMusic')) continue;
             const target = item.querySelector('.cardOverlayButton-br') || item.querySelector('.listItem-content')
                 || item.querySelector('.cardBox') || item;
-            target.appendChild(musicHideButton(() => item.dataset.id, () => item.remove()));
+            target.appendChild(musicHideButton(() => item.dataset.id, () => item.remove(), null, video));
         }
 
+        addMusicPlaybackControls();
+    }
+
+    function addSelectionHideControl(root) {
+        const panels = Array.from(root.querySelectorAll('.selectionCommandsPanel'));
+        if (root.matches && root.matches('.selectionCommandsPanel')) panels.unshift(root);
+        for (const panel of panels) {
+            if (panel.querySelector('.psHideSelected')) continue;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'paper-icon-button-light autoSize psHideSelected';
+            button.title = 'Hide selected for me';
+            button.setAttribute('aria-label', button.title);
+            const icon = document.createElement('span');
+            icon.className = 'material-icons';
+            icon.textContent = 'thumb_down';
+            icon.setAttribute('aria-hidden', 'true');
+            button.appendChild(icon);
+            button.addEventListener('click', async function () {
+                const apiClient = window.ApiClient;
+                if (!apiClient || button.disabled) return;
+                const userId = apiClient.getCurrentUserId();
+                if (!userId) return;
+                const selected = Array.from(document.querySelectorAll('.itemSelectionPanel .chkItemSelect:checked'))
+                    .map(input => input.closest('[data-id]'))
+                    .filter(item => item && item.dataset.id);
+                const otherServers = selected.filter(item => !isCurrentServer(item)).length;
+                const items = [...new Map(selected.filter(isCurrentServer).map(item => [item.dataset.id, item])).values()];
+                if (!items.length) {
+                    window.Dashboard.alert('No selected items on the current server.');
+                    return;
+                }
+                button.disabled = true;
+                let hidden = 0;
+                let failed = 0;
+                try {
+                    const resolved = await Promise.all(items.map(async function (element) {
+                        try {
+                            const item = await apiClient.getItem(userId, element.dataset.id);
+                            return { element, item };
+                        } catch (error) {
+                            console.warn(LOG, 'could not load selected item', error);
+                            failed++;
+                            return null;
+                        }
+                    }));
+                    const supported = resolved.filter(entry => entry && entry.item
+                        && ['Audio', 'MusicAlbum', 'Movie', 'Series'].includes(entry.item.Type));
+                    const unsupported = resolved.filter(entry => entry && (!entry.item
+                        || !['Audio', 'MusicAlbum', 'Movie', 'Series'].includes(entry.item.Type))).length;
+                    supported.sort((a, b) => Number(a.item.Type === 'MusicAlbum') - Number(b.item.Type === 'MusicAlbum'));
+                    for (const [index, entry] of supported.entries()) {
+                        if (window.ApiClient !== apiClient || !sameItemId(userId, apiClient.getCurrentUserId())) {
+                            failed += supported.length - index;
+                            break;
+                        }
+                        const video = entry.item.Type === 'Movie' || entry.item.Type === 'Series';
+                        try {
+                            await apiClient.ajax({
+                                type: 'POST',
+                                url: apiClient.getUrl('ProgressSync/' + (video ? 'PersonalVideoVisibility/' : 'PersonalMusicVisibility/')
+                                    + encodeURIComponent(entry.item.Id))
+                            });
+                            hidden++;
+                            if (window.ApiClient === apiClient && sameItemId(userId, apiClient.getCurrentUserId())) {
+                                if (entry.item.Type === 'Audio') skipHiddenMusic(apiClient, userId, entry.item.Id);
+                                entry.element.remove();
+                            }
+                        } catch (error) {
+                            failed++;
+                            console.warn(LOG, 'could not hide selected item', error);
+                        }
+                    }
+                    window.Dashboard.alert('Hidden ' + hidden + ' item(s).'
+                        + (unsupported ? ' ' + unsupported + ' unsupported item(s) were not hidden.' : '')
+                        + (otherServers ? ' ' + otherServers + ' item(s) on other servers were not hidden.' : '')
+                        + (failed ? ' ' + failed + ' item(s) could not be confirmed hidden; check Watch History before retrying.' : ''));
+                    if (window.ApiClient === apiClient && sameItemId(userId, apiClient.getCurrentUserId())) {
+                        panel.querySelector('.btnCloseSelectionPanel')?.click();
+                    }
+                } finally {
+                    button.disabled = false;
+                }
+            });
+            panel.appendChild(button);
+        }
+    }
+
+    function addMusicPlaybackControls() {
         for (const page of document.querySelectorAll('#nowPlayingPage')) {
             const target = page.querySelector('.nowPlayingInfoButtons');
             if (!target) continue;

@@ -120,10 +120,8 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         const currentUserId = typeof apiClient.getCurrentUserId === 'function' ? apiClient.getCurrentUserId() : null;
         const isOwnHistory = currentUserId && String(currentUserId).replace(/-/g, '').toLowerCase()
             === String(user.Id).replace(/-/g, '').toLowerCase();
-        const historyViews = isOwnHistory
-            ? [...HISTORY_VIEWS, { key: 'hiddenMusic', label: 'Hidden music' },
-                { key: 'hiddenVideo', label: 'Hidden movies and series' }]
-            : HISTORY_VIEWS;
+        const historyViews = [...HISTORY_VIEWS, { key: 'hiddenMusic', label: 'Hidden music' },
+            { key: 'hiddenVideo', label: 'Hidden movies and series' }];
         const views = historyViews.map((view, index) => {
             const panelId = 'ps-wh-' + dialogId + '-' + view.key + '-' + user.Id.replace(/[^a-zA-Z0-9_-]/g, '');
             const tab = document.createElement('button');
@@ -167,7 +165,7 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                 refreshCurrentlyWatching(generation);
             }
             if (card.open && card.dataset.loaded !== 'true' && card.dataset.loading !== 'true') {
-                loadUserHistory(user, card, hint, message, tabs, views).catch(function (error) {
+                loadUserHistory(user, card, hint, message, tabs, views, isOwnHistory).catch(function (error) {
                     hint.textContent = 'Could not load history';
                     message.hidden = false;
                     message.textContent = 'Could not load this history (' + errorText(error) + ').';
@@ -218,7 +216,7 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         return card;
     }
 
-    async function loadUserHistory(user, card, hint, message, tabs, views) {
+    async function loadUserHistory(user, card, hint, message, tabs, views, isOwnHistory) {
         card.dataset.loading = 'true';
         message.hidden = true;
         tabs.hidden = false;
@@ -272,7 +270,7 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             try {
                 const rules = await apiClient.getJSON(apiClient.getUrl(route));
                 if (!Array.isArray(rules)) throw new Error('Invalid hidden items response');
-                if (card.isConnected) renderHiddenRules(view, rules, route);
+                if (card.isConnected) renderHiddenRules(view, rules, route, true);
             } catch (error) {
                 allLoaded = false;
                 populateGrid(view.grid, [], 'Could not load ' + description + ' (' + errorText(error) + ').');
@@ -280,11 +278,31 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             }
         }
 
+        async function loadOtherHiddenRules() {
+            try {
+                const rules = await apiClient.getJSON(apiClient.getUrl('ProgressSync/PersonalVisibility/Users/' + userId));
+                if (!Array.isArray(rules)) throw new Error('Invalid hidden items response');
+                if (!card.isConnected) return;
+                renderHiddenRules(views.find(view => view.key === 'hiddenMusic'),
+                    rules.filter(rule => rule.ItemType === 'Audio' || rule.ItemType === 'MusicAlbum'), null, false);
+                renderHiddenRules(views.find(view => view.key === 'hiddenVideo'),
+                    rules.filter(rule => rule.ItemType === 'Movie' || rule.ItemType === 'Series'), null, false);
+            } catch (error) {
+                allLoaded = false;
+                for (const view of views.filter(candidate => candidate.key === 'hiddenMusic' || candidate.key === 'hiddenVideo')) {
+                    populateGrid(view.grid, [], 'Could not load hidden items (' + errorText(error) + ').');
+                }
+                console.warn('[ProgressSync]', 'could not load hidden items', error);
+            }
+        }
+
         await Promise.all([
             loadGroup(false),
             loadGroup(true),
-            loadHiddenRules('hiddenMusic', 'ProgressSync/PersonalMusicVisibility', 'hidden music'),
-            loadHiddenRules('hiddenVideo', 'ProgressSync/PersonalVideoVisibility', 'hidden movies and series')
+            ...(isOwnHistory ? [
+                loadHiddenRules('hiddenMusic', 'ProgressSync/PersonalMusicVisibility', 'hidden music'),
+                loadHiddenRules('hiddenVideo', 'ProgressSync/PersonalVideoVisibility', 'hidden movies and series')
+            ] : [loadOtherHiddenRules()])
         ]);
         if (!card.isConnected) {
             return;
@@ -298,7 +316,7 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         delete card.dataset.loading;
     }
 
-    function renderHiddenRules(view, rules, route) {
+    function renderHiddenRules(view, rules, route, canUnhide) {
         const video = view.key === 'hiddenVideo';
         view.grid.replaceChildren();
         view.tab.textContent = view.label + ' (' + rules.length + ')';
@@ -341,26 +359,51 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             type.textContent = rule.ItemType === 'MusicAlbum' ? 'Album'
                 : rule.ItemType === 'Movie' ? 'Movie'
                     : rule.ItemType === 'Series' ? 'Series' : 'Song';
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = 'Unhide';
-            const message = document.createElement('span');
-            message.setAttribute('role', 'status');
-            button.addEventListener('click', async function () {
-                button.disabled = true;
-                try {
-                    await apiClient.ajax({
-                        type: 'DELETE',
-                        url: apiClient.getUrl(route + '/' + encodeURIComponent(rule.Id))
-                    });
-                    renderHiddenRules(view, rules.filter(candidate => candidate.Id !== rule.Id), route);
-                } catch (error) {
-                    button.disabled = false;
-                    message.textContent = 'Could not unhide (' + errorText(error) + ').';
-                    console.warn('[ProgressSync]', 'could not unhide item', error);
-                }
-            });
-            details.append(title, type, button, message);
+            details.append(title, type);
+            if (canUnhide) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = 'Unhide';
+                const message = document.createElement('span');
+                message.setAttribute('role', 'status');
+                button.addEventListener('click', async function () {
+                    button.disabled = true;
+                    try {
+                        await apiClient.ajax({
+                            type: 'DELETE',
+                            url: apiClient.getUrl(route + '/' + encodeURIComponent(rule.Id))
+                        });
+                        renderHiddenRules(view, rules.filter(candidate => candidate.Id !== rule.Id), route, true);
+                    } catch (error) {
+                        button.disabled = false;
+                        message.textContent = 'Could not unhide (' + errorText(error) + ').';
+                        console.warn('[ProgressSync]', 'could not unhide item', error);
+                    }
+                });
+                details.append(button, message);
+            } else {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = 'Hide for me';
+                const message = document.createElement('span');
+                message.setAttribute('role', 'status');
+                button.addEventListener('click', async function () {
+                    button.disabled = true;
+                    try {
+                        const personalRoute = video ? 'ProgressSync/PersonalVideoVisibility/' : 'ProgressSync/PersonalMusicVisibility/';
+                        await apiClient.ajax({
+                            type: 'POST',
+                            url: apiClient.getUrl(personalRoute + encodeURIComponent(rule.ItemId))
+                        });
+                        renderHiddenRules(view, rules.filter(candidate => candidate.Id !== rule.Id), null, false);
+                    } catch (error) {
+                        button.disabled = false;
+                        message.textContent = 'Could not confirm hiding (' + errorText(error) + '). Check your hidden items before retrying.';
+                        console.warn('[ProgressSync]', 'could not hide item', error);
+                    }
+                });
+                details.append(button, message);
+            }
             card.append(artwork, details);
             view.grid.appendChild(card);
         }

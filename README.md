@@ -22,7 +22,7 @@ the original per-title progress controls.
   - Hide selected media from one user or everyone.
   - Hide it permanently or show it only within a date range that repeats every year.
   - Select multiple items and review or remove current rules with poster thumbnails.
-  - Users can hide songs, albums, movies, and series for themselves in Jellyfin Web and unhide them in Watch History.
+  - Users can hide songs, albums, movies, and series for themselves in Jellyfin Web, including multiple selected items, and unhide them in Watch History.
 - **Browse and select media**
   - Browse posters or search by title in the Progress sync and Media visibility tabs.
   - View series as entire series or episodes, and music as albums, songs, or both.
@@ -151,7 +151,11 @@ blocked-tag access checks enforce the rules across clients using its normal item
 Current rules show posters and details and can be removed from the same tab.
 
 With File Transformation installed, Jellyfin Web adds a **Hide for me** button to music cards,
-song lists, and song, album, movie, and series details. Hiding a series also hides its episodes.
+song lists, movie and series cards, and song, album, movie, and series details. The thumbs-down
+button hides the item for you; it does not change Jellyfin's favorite or rating. In Jellyfin Web's
+multi-select mode, use the thumbs-down button in the selection toolbar to hide selected songs,
+albums, movies, and series. Other item types are skipped and any failures are reported.
+Hiding a series also hides its episodes.
 The button beside the audio playback controls hides the
 current song and requests a skip; if it is still playing after a few seconds, playback is stopped.
 The same action is available on the full Now Playing page.
@@ -165,7 +169,9 @@ does not override an administrator's visibility rule or other access restriction
 shows available artwork, or a music icon when the image cannot be loaded. Use Jellyfin's
 existing heart button to favorite music; this does not change shuffle frequency.
 Personally hidden movies and series appear in the **Hidden movies and series** tab, where they can
-also be unhidden. Artwork is displayed when available, with an icon otherwise.
+also be unhidden. Artwork is displayed when available, with an icon otherwise. If you have permission
+to see another user's Watch History, their hidden tabs are read-only and show only items you can access.
+You can hide one of those items for yourself without changing their rules.
 
 Administrators can use the **Hide automation** tab to select users and a threshold of at least two
 personal song or album hides. A new hide can add matching music to an administrator review queue;
@@ -212,7 +218,8 @@ credentials are not returned to the browser; leave fields blank to keep them.
 Progress Sync is meant for households whose members trust each other:
 
 - Users can see enabled users and their progress according to the administrator's Watch history
-  visibility rules. Items hidden by library access or parental controls are listed as unavailable.
+  visibility rules, including their accessible personally hidden items. Items hidden by library access
+  or parental controls are not disclosed.
   People are not told when someone follows them.
 - The watch history dashboard only includes movies and episodes the current user can access.
 - When enabled, Pushover notifications send selected item titles, user names, and playback device
