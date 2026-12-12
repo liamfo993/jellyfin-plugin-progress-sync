@@ -381,6 +381,10 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                     }
                 });
                 details.append(button, message);
+            } else if (rule.IsHiddenForViewer) {
+                const hidden = document.createElement('span');
+                hidden.textContent = 'Hidden for you';
+                details.appendChild(hidden);
             } else {
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -401,15 +405,20 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                             return;
                         }
                         const personalRoute = video ? 'ProgressSync/PersonalVideoVisibility/' : 'ProgressSync/PersonalMusicVisibility/';
+                        button.setAttribute('aria-busy', 'true');
+                        message.textContent = 'Hiding…';
                         await apiClient.ajax({
                             type: 'POST',
                             url: apiClient.getUrl(personalRoute + encodeURIComponent(rule.ItemId))
                         });
-                        renderHiddenRules(view, rules.filter(candidate => candidate.Id !== rule.Id), null, false);
+                        renderHiddenRules(view, rules.map(candidate => candidate.Id === rule.Id
+                            ? { ...candidate, IsHiddenForViewer: true } : candidate), null, false);
                     } catch (error) {
                         message.textContent = 'Could not confirm hiding (' + errorText(error) + '). Check your hidden items before retrying.';
                         console.warn('[ProgressSync]', 'could not hide item', error);
                     } finally {
+                        button.setAttribute('aria-busy', 'false');
+                        if (message.textContent === 'Hiding…') message.textContent = '';
                         button.disabled = false;
                     }
                 });

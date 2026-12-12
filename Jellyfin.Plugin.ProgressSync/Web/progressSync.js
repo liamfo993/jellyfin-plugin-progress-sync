@@ -10,6 +10,16 @@
 
     const LOG = '[ProgressSync]';
     const SUPPORTED = new Set(['Movie', 'Episode', 'Season', 'Series']);
+    const hideStyles = document.createElement('style');
+    hideStyles.textContent = '@keyframes ps-hide-spin{to{transform:rotate(360deg)}}'
+        + '.ps-hide-spinner{display:inline-block;width:1em;height:1em;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:ps-hide-spin .8s linear infinite}'
+        + '.ps-hide-spinner[hidden]{display:none}'
+        + '.psHideMusic .material-icons[hidden],.psHideVideo .material-icons[hidden],.psHideSelected .material-icons[hidden]{display:none}'
+        + '.ps-hide-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}'
+        + '.psHideSelected[aria-busy="true"]{display:inline-flex;align-items:center}'
+        + '.psHideSelected .ps-hide-status:not(:empty){position:static;width:auto;height:auto;overflow:visible;clip-path:none;margin-left:.5em}'
+        + '@media(prefers-reduced-motion:reduce){.ps-hide-spinner{animation:none}}';
+    document.head.appendChild(hideStyles);
 
     // jellyfin-web registers custom elements through the webcomponents v0 polyfill, which upgrades
     // elements created from markup. document.createElement(tag, { is }) throws under that polyfill.
@@ -268,6 +278,25 @@
         }
     }
 
+    function hideIndicator(button, icon) {
+        const spinner = document.createElement('span');
+        spinner.className = 'ps-hide-spinner';
+        spinner.hidden = true;
+        spinner.setAttribute('aria-hidden', 'true');
+        const status = document.createElement('span');
+        status.className = 'ps-hide-status';
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        button.append(spinner, status);
+        return function (text) {
+            const loading = Boolean(text);
+            button.setAttribute('aria-busy', String(loading));
+            icon.hidden = loading;
+            spinner.hidden = !loading;
+            status.textContent = text || '';
+        };
+    }
+
     function musicHideButton(getItemId, removeAfterHide, getPlayback, video) {
         const button = document.createElement('button');
         button.type = 'button';
@@ -280,6 +309,7 @@
         icon.textContent = 'thumb_down';
         icon.setAttribute('aria-hidden', 'true');
         button.appendChild(icon);
+        const setLoading = hideIndicator(button, icon);
         button.addEventListener('click', async function (event) {
             event.preventDefault();
             event.stopPropagation();
@@ -296,6 +326,7 @@
                     window.Dashboard.alert('The current user or item changed. Please try again.');
                     return;
                 }
+                setLoading('Hiding item…');
                 await apiClient.ajax({
                     type: 'POST',
                     url: apiClient.getUrl('ProgressSync/' + (video ? 'PersonalVideoVisibility/' : 'PersonalMusicVisibility/')
@@ -318,6 +349,7 @@
             } catch (error) {
                 showMusicError(error, video);
             } finally {
+                setLoading('');
                 button.disabled = hidden;
             }
         });
@@ -395,6 +427,7 @@
             icon.textContent = 'thumb_down';
             icon.setAttribute('aria-hidden', 'true');
             button.appendChild(icon);
+            const setLoading = hideIndicator(button, icon);
             button.addEventListener('click', async function () {
                 const apiClient = window.ApiClient;
                 if (!apiClient || button.disabled) return;
@@ -418,6 +451,7 @@
                         window.Dashboard.alert('The current user changed. Please try again.');
                         return;
                     }
+                    setLoading('Preparing ' + items.length + ' item(s)…');
                     const resolved = await Promise.all(items.map(async function (element) {
                         try {
                             const item = await apiClient.getItem(userId, element.dataset.id);
@@ -438,6 +472,7 @@
                             failed += supported.length - index;
                             break;
                         }
+                        setLoading('Hiding ' + (index + 1) + ' of ' + supported.length + '…');
                         const video = entry.item.Type === 'Movie' || entry.item.Type === 'Series';
                         try {
                             await apiClient.ajax({
@@ -463,6 +498,7 @@
                         panel.querySelector('.btnCloseSelectionPanel')?.click();
                     }
                 } finally {
+                    setLoading('');
                     button.disabled = false;
                 }
             });

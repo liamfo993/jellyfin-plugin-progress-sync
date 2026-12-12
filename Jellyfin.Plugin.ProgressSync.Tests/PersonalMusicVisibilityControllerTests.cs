@@ -153,6 +153,30 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task UserHides_IncludeViewerPersonalHidesWithoutExposingOtherInaccessibleItems()
+    {
+        var album = _server.AddItem(new MusicAlbum { Id = Guid.NewGuid(), Name = "Known album" });
+        var privateAlbum = _server.AddItem(new MusicAlbum { Id = Guid.NewGuid(), Name = "Private album" });
+        var token = TestContext.Current.CancellationToken;
+        var alice = As(_alice);
+        var bob = As(_bob);
+        await alice.Hide(album.Id, token);
+        album.Name = "Changed name not visible to Alice";
+        await bob.Hide(album.Id, token);
+        await bob.Hide(privateAlbum.Id, token);
+        _server.Hidden.Add((_alice.Id, album.Id));
+        _server.Hidden.Add((_alice.Id, privateAlbum.Id));
+        var visibility = new WatchHistoryVisibilityStore(Path.Combine(_dir, "history.json"), NullLogger<WatchHistoryVisibilityStore>.Instance);
+
+        var shown = Assert.Single(alice.GetUserHides(_bob.Id, visibility).Value!);
+        Assert.Equal(album.Id, shown.ItemId);
+        Assert.Equal("Known album", shown.ItemName);
+        Assert.True(shown.IsHiddenForViewer);
+        visibility.Save(new WatchHistoryVisibilitySettings(true, []));
+        Assert.Equal(404, Status(alice.GetUserHides(_bob.Id, visibility)));
+    }
+
+    [Fact]
     public async Task HideVideo_RejectsMissingUserUnsupportedAndInaccessibleItems()
     {
         var movie = _server.AddItem(new Movie { Id = Guid.NewGuid(), Name = "Movie" });

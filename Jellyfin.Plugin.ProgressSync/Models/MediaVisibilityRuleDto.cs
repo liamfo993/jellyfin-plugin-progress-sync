@@ -33,4 +33,8 @@ public sealed record MediaVisibilityRuleDto(
     /// <summary>Gets an accessible album whose artwork can be used for a personally hidden song.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ArtworkItemId { get; init; }
+
+    /// <summary>Gets a value indicating whether the viewer also has a personal hide for this item.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsHiddenForViewer { get; init; }
 }

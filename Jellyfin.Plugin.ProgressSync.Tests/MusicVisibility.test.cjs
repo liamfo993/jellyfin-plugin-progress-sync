@@ -46,6 +46,7 @@ function setup(ajax) {
     };
     const document = {
         body: {},
+        head: { appendChild() {} },
         addEventListener() {},
         getElementById() { return null; },
         querySelector(selector) { return selector === '.nowPlayingBar:not(.hide)' ? bar : null; },
@@ -66,10 +67,11 @@ function setup(ajax) {
                 };
             }
             return {
-                children: [], listeners: {}, dataset: {}, style: {}, hidden: false,
+                children: [], listeners: {}, dataset: {}, style: {}, hidden: false, attributes: {},
                 classList: { add() {} },
-                setAttribute() {},
+                setAttribute(name, value) { this.attributes[name] = value; },
                 appendChild(child) { this.children.push(child); },
+                append(...children) { this.children.push(...children); },
                 addEventListener(event, handler) { this.listeners[event] = handler; }
             };
         }
@@ -131,11 +133,37 @@ test('a pending confirmation cannot start a second hide', async () => {
     let answer;
     ui.setConfirm((_, __, callback) => { answer = callback; });
     const pending = click(ui.button);
+    assert.equal(ui.button.children[1].hidden, true);
     await click(ui.button);
     assert.equal(ui.confirmations.length, 1);
     answer(true);
     await pending;
     assert.equal(requests.length, 1);
+});
+
+test('individual hide displays progress until success or failure', async () => {
+    for (const fail of [false, true]) {
+        let finish;
+        const ui = setup(() => new Promise((resolve, reject) => {
+            finish = () => fail ? reject({ status: 500 }) : resolve();
+        }));
+        const pending = click(ui.button);
+        await Promise.resolve();
+        assert.equal(ui.button.disabled, true);
+        assert.equal(ui.button.attributes['aria-busy'], 'true');
+        assert.equal(ui.button.children[0].hidden, true);
+        assert.equal(ui.button.children[1].hidden, false);
+        assert.equal(ui.button.children[2].textContent, 'Hiding item…');
+        await click(ui.button);
+        assert.equal(ui.confirmations.length, 1);
+        finish();
+        await pending;
+        assert.equal(ui.button.disabled, false);
+        assert.equal(ui.button.attributes['aria-busy'], 'false');
+        assert.equal(ui.button.children[0].hidden, false);
+        assert.equal(ui.button.children[1].hidden, true);
+        assert.equal(ui.button.children[2].textContent, '');
+    }
 });
 
 test('a changing current track is not hidden after confirmation', async () => {
@@ -199,6 +227,37 @@ test('multi-select hides supported items and reports unsupported and failed item
     assert.equal(ui.stops, 1);
     assert.match(ui.alerts[0], /Hidden 2 item/);
     assert.match(ui.alerts[0], /1 unsupported/);
+    assert.match(ui.alerts[0], /1 item\(s\) could not/);
+});
+
+test('multi-select shows progress while resolving and hiding items, then restores the control', async () => {
+    let resolveItem;
+    let rejectHide;
+    const ui = setup(() => new Promise((_, reject) => { rejectHide = reject; }));
+    ui.setDetailItem(() => new Promise(resolve => { resolveItem = resolve; }));
+    ui.setSelected([{ dataset: { id: 'song-a' }, remove() {} }]);
+    let button;
+    const panel = {
+        matches: selector => selector === '.selectionCommandsPanel',
+        querySelectorAll: () => [],
+        querySelector: selector => selector === '.psHideSelected' ? button : null,
+        appendChild: child => { button = child; }
+    };
+    ui.addSelectionHideControl(panel);
+    const pending = button.listeners.click();
+    await Promise.resolve();
+    assert.equal(button.attributes['aria-busy'], 'true');
+    assert.equal(button.children[1].hidden, false);
+    assert.match(button.children[2].textContent, /Preparing 1/);
+    resolveItem({ Id: 'song-a', Type: 'Audio' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(button.children[2].textContent, /Hiding 1 of 1/);
+    rejectHide({ status: 500 });
+    await pending;
+    assert.equal(button.disabled, false);
+    assert.equal(button.attributes['aria-busy'], 'false');
+    assert.equal(button.children[1].hidden, true);
+    assert.equal(button.children[2].textContent, '');
     assert.match(ui.alerts[0], /1 item\(s\) could not/);
 });
 

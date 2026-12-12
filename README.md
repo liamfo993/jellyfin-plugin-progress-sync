@@ -155,7 +155,7 @@ song lists, movie and series cards, and song, album, movie, and series details. 
 button hides the item for you; it does not change Jellyfin's favorite or rating. In Jellyfin Web's
 multi-select mode, use the thumbs-down button in the selection toolbar to hide selected songs,
 albums, movies, and series. Other item types are skipped and any failures are reported.
-Personal hide actions ask for confirmation before hiding anything.
+Personal hide actions ask for confirmation and show progress while hiding items.
 Hiding a series also hides its episodes.
 The button beside the audio playback controls hides the
 current song and requests a skip; if it is still playing after a few seconds, playback is stopped.
@@ -171,8 +171,10 @@ shows available artwork, or a music icon when the image cannot be loaded. Use Je
 existing heart button to favorite music; this does not change shuffle frequency.
 Personally hidden movies and series appear in the **Hidden movies and series** tab, where they can
 also be unhidden. Artwork is displayed when available, with an icon otherwise. If you have permission
-to see another user's Watch History, their hidden tabs are read-only and show only items you can access.
-You can hide one of those items for yourself without changing their rules.
+to see another user's Watch History, their hidden tabs are read-only and show items you can access.
+They also show items you have personally hidden, using the details saved in your own hide rule. This
+lets a source user see matching synced hides on the target. You can hide an accessible item for
+yourself without changing the other user's rules.
 
 Administrators can use the **Hide automation** tab to select users and a threshold of at least two
 personal song or album hides. A new hide can add matching music to an administrator review queue;
@@ -220,7 +222,8 @@ Progress Sync is meant for households whose members trust each other:
 
 - Users can see enabled users and their progress according to the administrator's Watch history
   visibility rules, including their accessible personally hidden items. Items hidden by library access
-  or parental controls are not disclosed.
+  or parental controls are not disclosed, except when the viewer already has a personal hide for the
+  same item, in which case their own saved item details are shown.
   People are not told when someone follows them.
 - The watch history dashboard only includes movies and episodes the current user can access.
 - When enabled, Pushover notifications send selected item titles, user names, and playback device

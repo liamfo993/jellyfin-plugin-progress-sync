@@ -162,7 +162,10 @@ test('other users hidden music can be hidden for the viewer but not unhidden for
     const { dialogElements, setConfirm } = setup(false, route => {
         if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'alice', Name: 'Alice' }, { Id: 'bob', Name: 'Bob' }];
         if (route.endsWith('/PersonalMusicVisibility')) return [{ Id: 'rule1', ItemId: 'song1', ArtworkItemId: 'album1', ItemName: 'Hidden song', ItemType: 'Audio' }];
-        if (route.endsWith('/PersonalVisibility/Users/bob')) return [{ Id: 'rule2', ItemId: 'song2', ItemName: 'Bob song', ItemType: 'Audio' }];
+        if (route.endsWith('/PersonalVisibility/Users/bob')) return [
+            { Id: 'rule2', ItemId: 'song2', ItemName: 'Bob song', ItemType: 'Audio' },
+            { Id: 'rule3', ItemId: 'song3', ItemName: 'Shared hide', ItemType: 'Audio', IsHiddenForViewer: true }
+        ];
         return [];
     }, fakeTimers(), 'alice', async request => { calls.push(request); });
     await new Promise(resolve => setImmediate(resolve));
@@ -176,8 +179,10 @@ test('other users hidden music can be hidden for the viewer but not unhidden for
     const aliceTabs = aliceContent.children[1].children;
     const hiddenTab = aliceTabs.find(tab => tab.textContent === 'Hidden music (1)');
     assert.ok(hiddenTab);
-    assert.ok(bob.children[1].children[1].children.some(tab => tab.textContent === 'Hidden music (1)'));
-    const bobDetails = bob.children[1].children[7].children[0].children[1];
+    assert.ok(bob.children[1].children[1].children.some(tab => tab.textContent === 'Hidden music (2)'));
+    const bobGrid = bob.children[1].children[7];
+    const bobDetails = bobGrid.children[0].children[1];
+    assert.equal(bobGrid.children[1].children[1].children[2].textContent, 'Hidden for you');
     assert.equal(bobDetails.children[0].textContent, 'Bob song');
     assert.equal(bobDetails.children[2].textContent, 'Hide for me');
     setConfirm((_, __, callback) => callback(false));
@@ -188,6 +193,7 @@ test('other users hidden music can be hidden for the viewer but not unhidden for
     await bobDetails.children[2].listeners.click();
     assert.equal(calls[0].type, 'POST');
     assert.equal(calls[0].url, 'ProgressSync/PersonalMusicVisibility/song2');
+    assert.equal(bobGrid.children[0].children[1].children[2].textContent, 'Hidden for you');
     hiddenTab.listeners.click();
     const hiddenGrid = aliceContent.children[7];
     const [artwork, details] = hiddenGrid.children[0].children;
@@ -201,6 +207,34 @@ test('other users hidden music can be hidden for the viewer but not unhidden for
     assert.equal(calls[1].type, 'DELETE');
     assert.equal(calls[1].url, 'ProgressSync/PersonalMusicVisibility/rule1');
     assert.equal(hiddenGrid.children[0].textContent, 'No personally hidden songs or albums.');
+});
+
+test('hiding another user’s item shows progress and clears it on failure', async () => {
+    let rejectHide;
+    const { dialogElements } = setup(false, route => {
+        if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'bob', Name: 'Bob' }];
+        if (route.endsWith('/PersonalVisibility/Users/bob')) {
+            return [{ Id: 'rule', ItemId: 'song', ItemName: 'Song', ItemType: 'Audio' }];
+        }
+        return [];
+    }, fakeTimers(), 'alice', () => new Promise((_, reject) => { rejectHide = reject; }));
+    await new Promise(resolve => setImmediate(resolve));
+    const bob = dialogElements.get('.ps-wh-users').children[0];
+    bob.open = true;
+    bob.listeners.toggle();
+    await new Promise(resolve => setImmediate(resolve));
+    const details = bob.children[1].children[7].children[0].children[1];
+    const [button, message] = details.children.slice(2);
+    const pending = button.listeners.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(button.disabled, true);
+    assert.equal(button.getAttribute('aria-busy'), 'true');
+    assert.equal(message.textContent, 'Hiding…');
+    rejectHide({ status: 500 });
+    await pending;
+    assert.equal(button.disabled, false);
+    assert.equal(button.getAttribute('aria-busy'), 'false');
+    assert.match(message.textContent, /Could not confirm hiding/);
 });
 
 test('hidden movies and series show artwork and unhide only the selected rule', async () => {

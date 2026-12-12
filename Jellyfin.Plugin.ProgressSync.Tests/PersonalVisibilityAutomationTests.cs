@@ -76,6 +76,44 @@ public sealed class PersonalVisibilityAutomationTests : IDisposable
     }
 
     [Fact]
+    public async Task Sync_NewAlbumHideAppliesTargetTagsToAlbumAndTracks()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await ConfigureAsync();
+        var album = _server.AddItem(new MusicAlbum { Id = Guid.NewGuid(), Name = "Album" });
+        var song = new Audio { Id = Guid.NewGuid(), Name = "Song", ParentId = album.Id };
+        var sharedPolicy = new UserPolicy();
+        _server.Users.Setup(manager => manager.GetUserDto(_shared, string.Empty))
+            .Returns(new UserDto { Policy = sharedPolicy });
+        _server.Library.Setup(manager => manager.GetItemById<BaseItem>(album.Id)).Returns(album);
+        _server.Library.Setup(manager => manager.GetItemsResult(It.Is<InternalItemsQuery>(query => query.ParentId == album.Id)))
+            .Returns(new QueryResult<BaseItem>([song]));
+
+        await As(_alice).Hide(album.Id, token);
+
+        var targetRule = Assert.Single(_rules.Rules, rule => rule.UserId == _shared.Id);
+        Assert.True(targetRule.IsSyncedPersonalHide);
+        Assert.Equal(album.Id, targetRule.ItemId);
+        Assert.Contains(targetRule.VisibilityTag, album.Tags);
+        Assert.Contains(targetRule.VisibilityTag, song.Tags);
+        Assert.Contains(targetRule.VisibilityTag, sharedPolicy.BlockedTags);
+
+        _server.Hidden.Add((_alice.Id, album.Id));
+        var historyVisibility = new WatchHistoryVisibilityStore(Path.Combine(_dir, "history.json"), NullLogger<WatchHistoryVisibilityStore>.Instance);
+        var viewer = new PersonalMusicVisibilityController(_server.Users.Object, _server.Library.Object, _rules, _visibility);
+        viewer.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("Jellyfin-UserId", _alice.Id.ToString())], "Test"))
+            }
+        };
+        var displayed = Assert.Single(viewer.GetUserHides(_shared.Id, historyVisibility).Value!);
+        Assert.Equal(album.Id, displayed.ItemId);
+        Assert.True(displayed.IsHiddenForViewer);
+    }
+
+    [Fact]
     public async Task Sync_DoesNotRemoveAnExistingIndependentSharedHide()
     {
         var token = TestContext.Current.CancellationToken;

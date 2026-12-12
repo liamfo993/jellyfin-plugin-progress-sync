@@ -115,11 +115,27 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             return NotFound();
         }
 
-        return _store.Rules.Where(rule => rule.UserId == owner.Id && rule.PersonalItemName is not null
-                && rule.PersonalItemType is "Audio" or "MusicAlbum" or "Movie" or "Series")
-            .Where(rule => caller.Id == owner.Id || _library.GetItemById<BaseItem>(rule.ItemId, caller) is not null)
-            .OrderBy(rule => rule.PersonalItemName, StringComparer.OrdinalIgnoreCase)
-            .Select(rule => ToDto(rule, caller)).ToList();
+        var rules = _store.Rules;
+        var callerHides = rules.Where(rule => rule.UserId == caller.Id && rule.PersonalItemName is not null)
+            .GroupBy(rule => rule.ItemId)
+            .ToDictionary(group => group.Key, group => group.First());
+        var visible = new List<MediaVisibilityRuleDto>();
+        foreach (var rule in rules.Where(rule => rule.UserId == owner.Id && rule.PersonalItemName is not null
+            && rule.PersonalItemType is "Audio" or "MusicAlbum" or "Movie" or "Series"))
+        {
+            callerHides.TryGetValue(rule.ItemId, out var callerHide);
+            if (caller.Id != owner.Id && callerHide is null && _library.GetItemById<BaseItem>(rule.ItemId, caller) is null)
+            {
+                continue;
+            }
+
+            var displayRule = caller.Id != owner.Id && callerHide is not null
+                ? rule with { PersonalItemName = callerHide.PersonalItemName, PersonalItemType = callerHide.PersonalItemType }
+                : rule;
+            visible.Add(ToDto(displayRule, caller) with { IsHiddenForViewer = caller.Id != owner.Id && callerHide is not null });
+        }
+
+        return visible.OrderBy(rule => rule.ItemName, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>Hides an accessible song or album for the caller.</summary>
