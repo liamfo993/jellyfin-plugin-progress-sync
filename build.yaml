@@ -18,5 +18,4 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Show accessible hidden items in permitted users' Watch History, and add personal bulk hiding
-  and thumbs-down controls in Jellyfin Web.
+  Ask for confirmation before using personal hide and bulk hide controls in Jellyfin Web.

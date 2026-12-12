@@ -290,6 +290,12 @@
             let hidden = false;
             button.disabled = true;
             try {
+                if (!await confirmAsync('Are you sure you want to hide this item for your account?', 'Hide for me')) return;
+                if (window.ApiClient !== apiClient || !sameItemId(userId, apiClient.getCurrentUserId())
+                    || !sameItemId(itemId, getItemId())) {
+                    window.Dashboard.alert('The current user or item changed. Please try again.');
+                    return;
+                }
                 await apiClient.ajax({
                     type: 'POST',
                     url: apiClient.getUrl('ProgressSync/' + (video ? 'PersonalVideoVisibility/' : 'PersonalMusicVisibility/')
@@ -407,6 +413,11 @@
                 let hidden = 0;
                 let failed = 0;
                 try {
+                    if (!await confirmAsync('Are you sure you want to hide ' + items.length + ' selected item(s) for your account? Unsupported items will be skipped.', 'Hide selected items')) return;
+                    if (window.ApiClient !== apiClient || !sameItemId(userId, apiClient.getCurrentUserId())) {
+                        window.Dashboard.alert('The current user changed. Please try again.');
+                        return;
+                    }
                     const resolved = await Promise.all(items.map(async function (element) {
                         try {
                             const item = await apiClient.getItem(userId, element.dataset.id);

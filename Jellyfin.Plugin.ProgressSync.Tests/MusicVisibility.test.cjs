@@ -17,6 +17,8 @@ function setup(ajax) {
     let stops = 0;
     const timers = [];
     const alerts = [];
+    const confirmations = [];
+    let confirm = (_, __, callback) => callback(true);
     let detailItem;
     let selectedItems = [];
     const next = { click() { skips++; } };
@@ -79,7 +81,14 @@ function setup(ajax) {
         getJSON: async () => ({ Enabled: false }),
         ajax
     };
-    const window = { ApiClient: apiClient, Dashboard: { alert: text => alerts.push(text) }, addEventListener() {} };
+    const window = {
+        ApiClient: apiClient,
+        Dashboard: {
+            alert: text => alerts.push(text),
+            confirm(message, title, callback) { confirmations.push({ message, title }); confirm(message, title, callback); }
+        },
+        addEventListener() {}
+    };
     vm.runInNewContext(source.replace('})();', 'window.testMusicHideButton = musicHideButton; window.testAddMusicControls = addMusicControls; window.testAddSelectionHideControl = addSelectionHideControl; window.testHandleView = handleView;\n})();'), {
         window, document, console, URLSearchParams, MutationObserver: class { observe() {} },
         queueMicrotask() {}, requestAnimationFrame() {}, setTimeout(callback) { timers.push(callback); }
@@ -91,6 +100,7 @@ function setup(ajax) {
         handleView: window.testHandleView,
         setDetailItem(item) { detailItem = item; },
         setSelected(items) { selectedItems = items; },
+        setConfirm(handler) { confirm = handler; },
         get pageButton() { return pageButton; },
         setPagePlaying(id, type = 'Audio') { pagePlayingId = id; pagePlayingType = type; },
         setPlaying(id) { playingId = id; },
@@ -99,9 +109,50 @@ function setup(ajax) {
         get pageSkips() { return pageSkips; },
         get pageStops() { return pageStops; },
         runTimers() { timers.splice(0).forEach(callback => callback()); },
-        alerts
+        alerts,
+        confirmations
     };
 }
+
+test('cancelling an individual hide leaves the item and playback unchanged', async () => {
+    const requests = [];
+    const ui = setup(async request => { requests.push(request); });
+    ui.setConfirm((_, __, callback) => callback(false));
+    await click(ui.button);
+    assert.equal(ui.confirmations.length, 1);
+    assert.equal(requests.length, 0);
+    assert.equal(ui.skips, 0);
+    assert.equal(ui.button.disabled, false);
+});
+
+test('a pending confirmation cannot start a second hide', async () => {
+    const requests = [];
+    const ui = setup(async request => { requests.push(request); });
+    let answer;
+    ui.setConfirm((_, __, callback) => { answer = callback; });
+    const pending = click(ui.button);
+    await click(ui.button);
+    assert.equal(ui.confirmations.length, 1);
+    answer(true);
+    await pending;
+    assert.equal(requests.length, 1);
+});
+
+test('a changing current track is not hidden after confirmation', async () => {
+    const requests = [];
+    const ui = setup(async request => { requests.push(request); });
+    let answer;
+    ui.setConfirm((_, __, callback) => { answer = callback; });
+    ui.setPagePlaying('first');
+    ui.addControls({ querySelectorAll: () => [] });
+    const action = click(ui.pageButton);
+    ui.setPagePlaying('second');
+    answer(true);
+    await action;
+    assert.equal(requests.length, 0);
+    assert.match(ui.alerts[0], /item changed/);
+    assert.equal(ui.pageButton.disabled, false);
+});
 
 test('multi-select hides supported items and reports unsupported and failed items', async () => {
     const requests = [];
@@ -125,7 +176,14 @@ test('multi-select hides supported items and reports unsupported and failed item
         appendChild: child => { button = child; }
     };
     ui.addSelectionHideControl(panel);
+    ui.setConfirm((_, __, callback) => callback(false));
     await button.listeners.click();
+    assert.equal(requests.length, 0);
+    assert.equal(closed, false);
+    assert.equal(button.disabled, false);
+    ui.setConfirm((_, __, callback) => callback(true));
+    await button.listeners.click();
+    assert.match(ui.confirmations[1].message, /4 selected/);
     assert.deepEqual(requests, [
         'ProgressSync/PersonalMusicVisibility/song-a',
         'ProgressSync/PersonalVideoVisibility/movie',
@@ -293,6 +351,7 @@ test('does not skip a different song if playback changes while hiding', async ()
     let finish;
     const ui = setup(() => new Promise(resolve => { finish = resolve; }));
     const pending = click(ui.button);
+    await Promise.resolve();
     ui.setPlaying('song-b');
     finish();
     await pending;

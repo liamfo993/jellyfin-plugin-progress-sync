@@ -100,6 +100,7 @@ function setup(compactLayout, getJSON, timers = fakeTimers(), userId = null, aja
     ]);
     dialog.querySelector = selector => dialogElements.get(selector) || null;
     const options = [];
+    let confirm = (_, __, callback) => callback(true);
     const context = {
         document: {
             createElement: tagName => new Element(tagName),
@@ -109,7 +110,10 @@ function setup(compactLayout, getJSON, timers = fakeTimers(), userId = null, aja
                 return fragment;
             }
         },
-        window: { matchMedia: () => ({ matches: compactLayout }) },
+        window: {
+            matchMedia: () => ({ matches: compactLayout }),
+            Dashboard: { confirm: (message, title, callback) => confirm(message, title, callback) }
+        },
         console,
         Date,
         Intl,
@@ -139,6 +143,7 @@ function setup(compactLayout, getJSON, timers = fakeTimers(), userId = null, aja
         },
         getScaledImageUrl: id => 'image/' + id
     };
+    context.window.ApiClient = apiClient;
     const dialogHelper = {
         createDialog(option) {
             options.push(option);
@@ -149,12 +154,12 @@ function setup(compactLayout, getJSON, timers = fakeTimers(), userId = null, aja
         close() {}
     };
     context.openWatchHistory(apiClient, dialogHelper);
-    return { dialog, dialogElements, options };
+    return { dialog, dialogElements, options, setConfirm(handler) { confirm = handler; } };
 }
 
 test('other users hidden music can be hidden for the viewer but not unhidden for the owner', async () => {
     const calls = [];
-    const { dialogElements } = setup(false, route => {
+    const { dialogElements, setConfirm } = setup(false, route => {
         if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'alice', Name: 'Alice' }, { Id: 'bob', Name: 'Bob' }];
         if (route.endsWith('/PersonalMusicVisibility')) return [{ Id: 'rule1', ItemId: 'song1', ArtworkItemId: 'album1', ItemName: 'Hidden song', ItemType: 'Audio' }];
         if (route.endsWith('/PersonalVisibility/Users/bob')) return [{ Id: 'rule2', ItemId: 'song2', ItemName: 'Bob song', ItemType: 'Audio' }];
@@ -175,6 +180,11 @@ test('other users hidden music can be hidden for the viewer but not unhidden for
     const bobDetails = bob.children[1].children[7].children[0].children[1];
     assert.equal(bobDetails.children[0].textContent, 'Bob song');
     assert.equal(bobDetails.children[2].textContent, 'Hide for me');
+    setConfirm((_, __, callback) => callback(false));
+    await bobDetails.children[2].listeners.click();
+    assert.equal(calls.length, 0);
+    assert.equal(bobDetails.children[2].disabled, false);
+    setConfirm((_, __, callback) => callback(true));
     await bobDetails.children[2].listeners.click();
     assert.equal(calls[0].type, 'POST');
     assert.equal(calls[0].url, 'ProgressSync/PersonalMusicVisibility/song2');

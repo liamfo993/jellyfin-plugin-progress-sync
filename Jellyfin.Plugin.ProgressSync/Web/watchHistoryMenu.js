@@ -388,8 +388,18 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                 const message = document.createElement('span');
                 message.setAttribute('role', 'status');
                 button.addEventListener('click', async function () {
+                    if (button.disabled) return;
+                    const userId = apiClient.getCurrentUserId();
                     button.disabled = true;
                     try {
+                        const confirmed = await new Promise(resolve => {
+                            window.Dashboard.confirm('Are you sure you want to hide this item for your account?', 'Hide for me', resolve);
+                        });
+                        if (!confirmed) return;
+                        if (!userId || userId !== apiClient.getCurrentUserId() || window.ApiClient !== apiClient) {
+                            message.textContent = 'The current user changed. Please try again.';
+                            return;
+                        }
                         const personalRoute = video ? 'ProgressSync/PersonalVideoVisibility/' : 'ProgressSync/PersonalMusicVisibility/';
                         await apiClient.ajax({
                             type: 'POST',
@@ -397,9 +407,10 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                         });
                         renderHiddenRules(view, rules.filter(candidate => candidate.Id !== rule.Id), null, false);
                     } catch (error) {
-                        button.disabled = false;
                         message.textContent = 'Could not confirm hiding (' + errorText(error) + '). Check your hidden items before retrying.';
                         console.warn('[ProgressSync]', 'could not hide item', error);
+                    } finally {
+                        button.disabled = false;
                     }
                 });
                 details.append(button, message);

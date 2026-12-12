@@ -155,6 +155,7 @@ song lists, movie and series cards, and song, album, movie, and series details. 
 button hides the item for you; it does not change Jellyfin's favorite or rating. In Jellyfin Web's
 multi-select mode, use the thumbs-down button in the selection toolbar to hide selected songs,
 albums, movies, and series. Other item types are skipped and any failures are reported.
+Personal hide actions ask for confirmation before hiding anything.
 Hiding a series also hides its episodes.
 The button beside the audio playback controls hides the
 current song and requests a skip; if it is still playing after a few seconds, playback is stopped.
