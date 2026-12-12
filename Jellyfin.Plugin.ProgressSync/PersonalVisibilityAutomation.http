@@ -23,6 +23,16 @@ Content-Type: application/json
   "TargetUserId": "{{targetUserId}}"
 }
 
+### Copy existing personal hides using the saved sync settings
+POST {{baseUrl}}/ProgressSync/Admin/PersonalVisibilityAutomation/SyncExisting
+X-Emby-Token: {{adminToken}}
+Content-Type: application/json
+
+{
+  "SourceUserIds": ["{{sourceUserId}}", "{{secondUserId}}"],
+  "TargetUserId": "{{targetUserId}}"
+}
+
 ### Dismiss a reviewed item
 POST {{baseUrl}}/ProgressSync/Admin/PersonalVisibilityAutomation/Review/{{reviewedItemId}}/Dismiss
 X-Emby-Token: {{adminToken}}

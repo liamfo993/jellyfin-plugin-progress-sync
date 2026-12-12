@@ -11,6 +11,7 @@ using Jellyfin.Plugin.ProgressSync.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
@@ -84,6 +85,66 @@ public sealed class PersonalVisibilityAutomationTests : IDisposable
         var sourceRule = (await As(_alice).Hide(song.Id, token)).Value!;
         await As(_alice).Unhide(sourceRule.Id, token);
         Assert.Equal(sharedRule.Id, Assert.Single(As(_shared).Get().Value!).Id);
+    }
+
+    [Fact]
+    public async Task SyncExisting_CopiesSelectedPersonalHidesOnlyAndIsIdempotent()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var other = _server.AddUser("other");
+        var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });
+        var album = _server.AddItem(new MusicAlbum { Id = Guid.NewGuid(), Name = "Album" });
+        var movie = _server.AddItem(new Movie { Id = Guid.NewGuid(), Name = "Movie" });
+        var series = _server.AddItem(new Series { Id = Guid.NewGuid(), Name = "Series" });
+        var unrelated = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Unrelated" });
+        var independent = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Independent" });
+        var aliceSong = (await As(_alice).Hide(song.Id, token)).Value!;
+        var bobSong = (await As(_bob).Hide(song.Id, token)).Value!;
+        await As(_bob).Hide(album.Id, token);
+        await As(_alice).HideVideo(movie.Id, token);
+        await As(_bob).HideVideo(series.Id, token);
+        await As(other).Hide(unrelated.Id, token);
+        var sharedRule = (await As(_shared).Hide(independent.Id, token)).Value!;
+        await As(_alice).Hide(independent.Id, token);
+        var adminRule = new MediaVisibilityRule(Guid.NewGuid(), Guid.NewGuid(), _alice.Id, null, null, null, null, DateTime.UtcNow);
+        _rules.Add(adminRule);
+        await ConfigureAsync();
+        Assert.Single(As(_shared).Get().Value!);
+        var controller = new PersonalVisibilityAutomationController(_server.Users.Object, _automation, _visibility);
+        var request = new SyncExistingHidesRequest { SourceUserIds = [_alice.Id, _bob.Id], TargetUserId = _shared.Id };
+        Assert.IsType<NoContentResult>(await controller.SyncExisting(request, token));
+        Assert.IsType<NoContentResult>(await controller.SyncExisting(request, token));
+        Assert.Equal(3, As(_shared).Get().Value!.Count);
+        Assert.Equal(2, As(_shared).GetVideos().Value!.Count);
+        Assert.DoesNotContain(_rules.Rules, rule => rule.UserId == _shared.Id && rule.ItemId == unrelated.Id);
+        Assert.DoesNotContain(_rules.Rules, rule => rule.UserId == _shared.Id && rule.ItemId == adminRule.ItemId);
+        Assert.Equal(sharedRule.Id, _rules.Rules.Single(rule => rule.UserId == _shared.Id && rule.ItemId == independent.Id).Id);
+        Assert.Empty((await _automation.GetAsync(token)).ReviewItems);
+        await As(_alice).Unhide(aliceSong.Id, token);
+        Assert.Contains(As(_shared).Get().Value!, rule => rule.ItemId == song.Id);
+        await As(_bob).Unhide(bobSong.Id, token);
+        Assert.DoesNotContain(As(_shared).Get().Value!, rule => rule.ItemId == song.Id);
+    }
+
+    [Fact]
+    public async Task SyncExisting_RequiresEnabledSyncAndRetriesFailedApplication()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var controller = new PersonalVisibilityAutomationController(_server.Users.Object, _automation, _visibility);
+        var request = new SyncExistingHidesRequest { SourceUserIds = [_alice.Id, _bob.Id], TargetUserId = _shared.Id };
+        Assert.IsType<ConflictObjectResult>(await controller.SyncExisting(request, token));
+        var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });
+        await As(_alice).Hide(song.Id, token);
+        await ConfigureAsync();
+        Assert.IsType<ConflictObjectResult>(await controller.SyncExisting(request with { TargetUserId = _alice.Id }, token));
+        Assert.Empty(As(_shared).Get().Value!);
+        _server.Users.Setup(manager => manager.UpdatePolicyAsync(It.IsAny<Guid>(), It.IsAny<UserPolicy>()))
+            .ThrowsAsync(new InvalidOperationException("simulated failure"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => controller.SyncExisting(request, token));
+        _server.Users.Setup(manager => manager.UpdatePolicyAsync(It.IsAny<Guid>(), It.IsAny<UserPolicy>()))
+            .Returns(Task.CompletedTask);
+        Assert.IsType<NoContentResult>(await controller.SyncExisting(request, token));
+        Assert.Single(As(_shared).Get().Value!);
     }
 
     [Fact]

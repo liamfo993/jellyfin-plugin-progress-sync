@@ -29,6 +29,7 @@ export default function (view) {
     const targetUser = page.querySelector('#psHideTargetUser');
     const reviewEnabled = page.querySelector('#psHideReviewEnabled');
     const syncEnabled = page.querySelector('#psHideSyncEnabled');
+    const syncExisting = page.querySelector('#psHideSyncExisting');
     const threshold = page.querySelector('#psHideThreshold');
     const endpoint = 'ProgressSync/Admin/PersonalVisibilityAutomation';
     let loaded = false;
@@ -68,6 +69,7 @@ export default function (view) {
             renderUsers(targetUser, result.Users, settings.TargetUserId ? [settings.TargetUserId] : [], true);
             reviewEnabled.checked = settings.ReviewEnabled;
             syncEnabled.checked = settings.SyncEnabled;
+            syncExisting.checked = false;
             threshold.value = settings.Threshold;
             items = result.ReviewItems.slice();
             renderReviewItems();
@@ -113,6 +115,11 @@ export default function (view) {
             return;
         }
 
+        if (syncExisting.checked && !syncEnabled.checked) {
+            status.textContent = 'Enable hide sync to copy existing hides.';
+            return;
+        }
+
         const settings = {
             ReviewEnabled: reviewEnabled.checked,
             ReviewUserIds: Array.from(reviewUsers.selectedOptions, option => option.value),
@@ -123,6 +130,7 @@ export default function (view) {
         };
         setBusy(true);
         status.textContent = 'Saving hide automation settings…';
+        let settingsSaved = false;
         try {
             await ApiClient.ajax({
                 type: 'PUT',
@@ -130,9 +138,26 @@ export default function (view) {
                 data: JSON.stringify(settings),
                 contentType: 'application/json'
             });
-            status.textContent = 'Hide automation settings saved.';
+            settingsSaved = true;
+            if (syncExisting.checked) {
+                status.textContent = 'Syncing existing hides…';
+                await ApiClient.ajax({
+                    type: 'POST',
+                    url: ApiClient.getUrl(endpoint + '/SyncExisting'),
+                    data: JSON.stringify({ SourceUserIds: settings.SourceUserIds, TargetUserId: settings.TargetUserId }),
+                    contentType: 'application/json'
+                });
+                syncExisting.checked = false;
+                status.textContent = 'Hide automation settings saved and existing hides synced.';
+            } else {
+                status.textContent = 'Hide automation settings saved.';
+            }
         } catch (error) {
-            status.textContent = 'Could not save hide automation settings (' + errorText(error) + ').';
+            status.textContent = settingsSaved
+                ? (error && error.status === 409
+                    ? 'Sync settings changed. Reopen this tab and try again.'
+                    : 'Settings saved, but existing hides could not be synced (' + errorText(error) + '). Save again to retry.')
+                : 'Could not save hide automation settings (' + errorText(error) + ').';
             console.warn('[ProgressSync]', 'could not save hide automation', error);
         } finally {
             setBusy(false);

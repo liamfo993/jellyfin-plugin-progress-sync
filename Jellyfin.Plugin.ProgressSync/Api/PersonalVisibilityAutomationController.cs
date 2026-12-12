@@ -76,6 +76,30 @@ public sealed class PersonalVisibilityAutomationController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Copies existing source users' personal hides to the configured target.</summary>
+    /// <param name="request">The expected saved source and target users.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>No content after applying the hides, or a conflict if synchronization is disabled.</returns>
+    [HttpPost("SyncExisting")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult> SyncExisting([FromBody] SyncExistingHidesRequest? request, CancellationToken cancellationToken)
+    {
+        if (request?.SourceUserIds is null || request.SourceUserIds.Count == 0 || request.TargetUserId == Guid.Empty)
+        {
+            return BadRequest("Select valid source and target users.");
+        }
+
+        if (!await _automation.SyncExistingAsync(request, cancellationToken).ConfigureAwait(false))
+        {
+            return Conflict("Hide sync is disabled or its saved users changed. Reload the settings and try again.");
+        }
+
+        await _visibility.ApplyAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        return NoContent();
+    }
+
     /// <summary>Dismisses a music item from the review queue.</summary>
     /// <param name="itemId">The reviewed item.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

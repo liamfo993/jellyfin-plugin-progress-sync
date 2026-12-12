@@ -117,6 +117,38 @@ test('requires confirmation for deletion, handles failure, and dismisses without
     assert.equal(elements.get('#psHideThreshold').value, '7');
 });
 
+test('syncs existing hides only when selected and reports retryable failures', async () => {
+    let failSync = true;
+    const { elements, view, requests } = setup({
+        ajax: request => request.url.endsWith('/SyncExisting') && failSync
+            ? Promise.reject({ status: 503 }) : Promise.resolve()
+    });
+    view.viewshow();
+    await tick();
+    const submit = elements.get('#psHideAutomationForm').listeners.submit;
+    const choice = elements.get('#psHideSyncExisting');
+    choice.checked = true;
+    await submit({ preventDefault() {} });
+    assert.equal(requests.length, 0);
+    assert.match(elements.get('#psHideAutomationStatus').textContent, /Enable hide sync/);
+    elements.get('#psHideSyncEnabled').checked = true;
+    elements.get('#psHideTargetUser').value = 'a';
+    await submit({ preventDefault() {} });
+    assert.equal(requests[0].type, 'PUT');
+    assert.equal(requests[1].url, endpoint + '/SyncExisting');
+    assert.deepEqual(JSON.parse(requests[1].data), { SourceUserIds: ['b'], TargetUserId: 'a' });
+    assert.match(elements.get('#psHideAutomationStatus').textContent, /Settings saved.*HTTP 503.*retry/);
+    assert.equal(choice.checked, true);
+    failSync = false;
+    await submit({ preventDefault() {} });
+    assert.equal(requests[3].url, endpoint + '/SyncExisting');
+    assert.equal(choice.checked, false);
+    assert.match(elements.get('#psHideAutomationStatus').textContent, /existing hides synced/);
+    await submit({ preventDefault() {} });
+    assert.equal(requests.length, 5);
+    assert.equal(requests[4].type, 'PUT');
+});
+
 test('blocks duplicate mutations and reports load and save errors', async () => {
     let finish;
     const { elements, view, requests } = setup({ ajax: () => new Promise(resolve => { finish = resolve; }) });

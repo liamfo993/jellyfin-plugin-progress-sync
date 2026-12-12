@@ -18,4 +18,4 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Add configurable hide synchronization and an administrator review queue for deleting disliked music.
+  Add an option to sync existing personal hides to the selected shared account.

@@ -177,7 +177,8 @@ before deletion starts. A deletion can be partially completed if a later file fa
 server logs and remaining files before retrying.
 
 The same tab can copy new personal song, album, movie and series hides from selected users to a
-shared account. Existing hides are not copied when settings change. A synced hide is removed when
+shared account. To copy existing hides as well, check **Also sync existing hides when saving**
+and save; this is a one-time action that can be repeated. A synced hide is removed when
 none of the selected source users still hides the item; an independent hide on the shared account
 is preserved. The shared account can also unhide an item manually, and a later new source hide can
 hide it again. As with other personal hides, Jellyfin Web requires File Transformation.

@@ -47,7 +47,8 @@
                             <span class="fieldDescription">Shared target user</span>
                             <select id="psHideTargetUser" class="emby-select"></select>
                         </label>
-                        <p class="fieldDescription">Sync applies only to new hides. The shared user can manually unhide items. Changes to these settings do not update older synced hides.</p>
+                        <label><input id="psHideSyncExisting" type="checkbox"> <span>Also sync existing hides when saving</span></label>
+                        <p class="fieldDescription">This option runs once when you save; otherwise only new hides sync. The shared user can manually unhide items. Changes to these settings do not remove older synced hides.</p>
                         <button id="psHideAutomationSave" type="submit" class="emby-button raised button-submit"><span>Save settings</span></button>
                     </fieldset>
                 </form>

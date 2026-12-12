@@ -77,6 +77,21 @@ public sealed class MediaVisibilityStore
         }
     }
 
+    internal void AddPersonalRange(IEnumerable<MediaVisibilityRule> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        lock (_writeLock)
+        {
+            var existing = _rules.Where(rule => rule.PersonalItemName is not null)
+                .Select(rule => (rule.UserId, rule.ItemId)).ToHashSet();
+            var additions = rules.Where(rule => existing.Add((rule.UserId, rule.ItemId))).ToArray();
+            if (additions.Length > 0)
+            {
+                Save(_rules.Concat(additions).ToArray());
+            }
+        }
+    }
+
     /// <summary>Removes a personal rule owned by the specified user.</summary>
     /// <param name="ruleId">The rule id.</param>
     /// <param name="userId">The owner id.</param>

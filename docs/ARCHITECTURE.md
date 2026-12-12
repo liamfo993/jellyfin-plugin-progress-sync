@@ -156,6 +156,7 @@ Progress sync tab and verify that both users can access the selected item before
 | `DELETE /PersonalMusicVisibility/{ruleId}` | user | Remove the caller's personal hide |
 | `GET /Admin/PersonalVisibilityAutomation` | admin | Read hide automation settings and the music deletion review queue |
 | `PUT /Admin/PersonalVisibilityAutomation` | admin | Save selected users, review threshold and hide-sync settings |
+| `POST /Admin/PersonalVisibilityAutomation/SyncExisting` | admin | Copy existing personal hides from selected sources to the shared target |
 | `POST /Admin/PersonalVisibilityAutomation/Review/{itemId}/Dismiss` | admin | Dismiss a music review entry |
 | `POST /Admin/PersonalVisibilityAutomation/Review/{itemId}/Delete` | admin | Approve permanent deletion of a reviewed song or album's tracks |
 | `GET /PersonalVideoVisibility` | user | List the caller's personal movie and series hides |

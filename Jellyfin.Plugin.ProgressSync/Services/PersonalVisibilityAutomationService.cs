@@ -93,13 +93,7 @@ public sealed class PersonalVisibilityAutomationService : IDisposable
                 && settings.SourceUserIds.Contains(sourceId)
                 && settings.TargetUserId is { } targetId)
             {
-                var proposedSync = new MediaVisibilityRule(
-                    Guid.NewGuid(), rule.ItemId, targetId, null, null, null, null, DateTime.UtcNow)
-                {
-                    PersonalItemName = rule.PersonalItemName,
-                    PersonalItemType = rule.PersonalItemType,
-                    IsSyncedPersonalHide = true
-                };
+                var proposedSync = CreateSyncedRule(rule, targetId);
                 var storedSync = _rules.AddPersonal(proposedSync);
                 if (storedSync.Id == proposedSync.Id)
                 {
@@ -137,6 +131,44 @@ public sealed class PersonalVisibilityAutomationService : IDisposable
         {
             _mutex.Release();
         }
+    }
+
+    internal async Task<bool> SyncExistingAsync(SyncExistingHidesRequest request, CancellationToken cancellationToken)
+    {
+        await _mutex.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var settings = _state.Settings;
+            if (!settings.SyncEnabled || settings.TargetUserId is not { } targetId || settings.SourceUserIds.Count == 0
+                || targetId != request.TargetUserId
+                || !settings.SourceUserIds.ToHashSet().SetEquals(request.SourceUserIds))
+            {
+                return false;
+            }
+
+            var rules = _rules.Rules
+                .Where(rule => rule.UserId is { } sourceId && settings.SourceUserIds.Contains(sourceId)
+                    && rule.PersonalItemName is not null && !rule.IsSyncedPersonalHide
+                    && rule.PersonalItemType is "Audio" or "MusicAlbum" or "Movie" or "Series")
+                .Select(rule => CreateSyncedRule(rule, targetId))
+                .ToArray();
+            _rules.AddPersonalRange(rules);
+            return true;
+        }
+        finally
+        {
+            _mutex.Release();
+        }
+    }
+
+    private static MediaVisibilityRule CreateSyncedRule(MediaVisibilityRule rule, Guid targetId)
+    {
+        return new MediaVisibilityRule(Guid.NewGuid(), rule.ItemId, targetId, null, null, null, null, DateTime.UtcNow)
+        {
+            PersonalItemName = rule.PersonalItemName,
+            PersonalItemType = rule.PersonalItemType,
+            IsSyncedPersonalHide = true
+        };
     }
 
     internal async Task<MediaVisibilityRule?> OnUnhideAsync(MediaVisibilityRule rule, CancellationToken cancellationToken)
