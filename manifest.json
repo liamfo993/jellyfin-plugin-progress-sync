@@ -9,6 +9,14 @@
         "imageUrl": "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-sync/main/logo.png",
         "versions": [
             {
+                "version": "1.0.51.0",
+                "changelog": "Show a loading indicator while unhiding items in Watch History.\nAdd an Unhide all button to your hidden music and hidden movies and series tabs.",
+                "targetAbi": "12.1.0.0",
+                "sourceUrl": "https://github.com/liamfo993/jellyfin-plugin-progress-sync/releases/download/v1.0.51.0/progress-sync_1.0.51.0.zip",
+                "checksum": "28ae59cb97500e8f93a0bbebfb2c37f8",
+                "timestamp": "2026-12-12T16:44:14Z"
+            },
+            {
                 "version": "1.0.50.0",
                 "changelog": "Show progress while hiding items, including bulk selections.\nShow matching synced hides in permitted users' Watch History when they are also hidden for the viewer.",
                 "targetAbi": "12.1.0.0",
