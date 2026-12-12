@@ -9,6 +9,14 @@
         "imageUrl": "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-sync/main/logo.png",
         "versions": [
             {
+                "version": "1.0.49.0",
+                "changelog": "Ask for confirmation before using personal hide and bulk hide controls in Jellyfin Web.",
+                "targetAbi": "12.1.0.0",
+                "sourceUrl": "https://github.com/liamfo993/jellyfin-plugin-progress-sync/releases/download/v1.0.49.0/progress-sync_1.0.49.0.zip",
+                "checksum": "e81b635dbc719a146ba6a385dace7638",
+                "timestamp": "2026-12-12T15:32:39Z"
+            },
+            {
                 "version": "1.0.48.0",
                 "changelog": "Show accessible hidden items in permitted users' Watch History, and add personal bulk hiding\nand thumbs-down controls in Jellyfin Web.",
                 "targetAbi": "12.1.0.0",
