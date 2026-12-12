@@ -22,7 +22,7 @@ the original per-title progress controls.
   - Hide selected media from one user or everyone.
   - Hide it permanently or show it only within a date range that repeats every year.
   - Select multiple items and review or remove current rules with poster thumbnails.
-  - Users can hide songs and albums for themselves in Jellyfin Web and unhide them in Watch History.
+  - Users can hide songs, albums, movies, and series for themselves in Jellyfin Web and unhide them in Watch History.
 - **Browse and select media**
   - Browse posters or search by title in the Progress sync and Media visibility tabs.
   - View series as entire series or episodes, and music as albums, songs, or both.
@@ -151,7 +151,8 @@ blocked-tag access checks enforce the rules across clients using its normal item
 Current rules show posters and details and can be removed from the same tab.
 
 With File Transformation installed, Jellyfin Web adds a **Hide for me** button to music cards,
-song lists, and song and album details. The button beside the audio playback controls hides the
+song lists, and song, album, movie, and series details. Hiding a series also hides its episodes.
+The button beside the audio playback controls hides the
 current song and requests a skip; if it is still playing after a few seconds, playback is stopped.
 The same action is available on the full Now Playing page.
 Hiding an album also hides its songs. These personal rules apply
@@ -163,6 +164,8 @@ To undo a personal hide, enable the user-menu Watch History shortcut as describe
 does not override an administrator's visibility rule or other access restrictions. Hidden music
 shows available artwork, or a music icon when the image cannot be loaded. Use Jellyfin's
 existing heart button to favorite music; this does not change shuffle frequency.
+Personally hidden movies and series appear in the **Hidden movies and series** tab, where they can
+also be unhidden. Artwork is displayed when available, with an icon otherwise.
 
 ### Watch history
 
@@ -208,7 +211,7 @@ server log.
 
 - The button relies on File Transformation modifying the web client, which Jellyfin does not
   officially support. A future web client update may break the button; existing links keep syncing.
-- Personal music controls and the Hidden music list are available in Jellyfin Web, not native apps;
+- Personal hide controls and hidden-item lists are available in Jellyfin Web, not native apps;
   their server-side visibility rules still apply across clients using normal item-access APIs.
 - If two linked users watch the same title at the same time, their positions overwrite each other.
 - A show split across two library folders syncs live only for the series the link was created on.

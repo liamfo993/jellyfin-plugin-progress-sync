@@ -10,6 +10,8 @@ using Jellyfin.Plugin.ProgressSync.Models;
 using Jellyfin.Plugin.ProgressSync.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -17,7 +19,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Jellyfin.Plugin.ProgressSync.Api;
 
-/// <summary>Personal music visibility rules for the authenticated user.</summary>
+/// <summary>Personal music and video visibility rules for the authenticated user.</summary>
 [ApiController]
 [Route("ProgressSync/PersonalMusicVisibility")]
 [Authorize]
@@ -52,7 +54,27 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        return _store.Rules.Where(rule => rule.UserId == user.Id && rule.PersonalItemName is not null)
+        return _store.Rules.Where(rule => rule.UserId == user.Id && rule.PersonalItemName is not null
+                && rule.PersonalItemType is "Audio" or "MusicAlbum")
+            .OrderBy(rule => rule.PersonalItemName, StringComparer.OrdinalIgnoreCase)
+            .Select(rule => ToDto(rule, user)).ToList();
+    }
+
+    /// <summary>Lists the caller's personal movie and series hides.</summary>
+    /// <returns>The caller's rules.</returns>
+    [HttpGet("~/ProgressSync/PersonalVideoVisibility")]
+    [ProducesResponseType(typeof(IReadOnlyList<MediaVisibilityRuleDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public ActionResult<IReadOnlyList<MediaVisibilityRuleDto>> GetVideos()
+    {
+        var user = CurrentUser();
+        if (user is null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        return _store.Rules.Where(rule => rule.UserId == user.Id && rule.PersonalItemName is not null
+                && rule.PersonalItemType is "Movie" or "Series")
             .OrderBy(rule => rule.PersonalItemName, StringComparer.OrdinalIgnoreCase)
             .Select(rule => ToDto(rule, user)).ToList();
     }
@@ -64,6 +86,24 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
     [HttpPost("{itemId}")]
     public async Task<ActionResult<MediaVisibilityRuleDto>> Hide(Guid itemId, CancellationToken cancellationToken)
     {
+        return await HideCore(itemId, false, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Hides an accessible movie or series for the caller.</summary>
+    /// <param name="itemId">The item to hide.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The personal visibility rule.</returns>
+    [HttpPost("~/ProgressSync/PersonalVideoVisibility/{itemId}")]
+    [ProducesResponseType(typeof(MediaVisibilityRuleDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MediaVisibilityRuleDto>> HideVideo(Guid itemId, CancellationToken cancellationToken)
+    {
+        return await HideCore(itemId, true, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ActionResult<MediaVisibilityRuleDto>> HideCore(Guid itemId, bool video, CancellationToken cancellationToken)
+    {
         var user = CurrentUser();
         if (user is null)
         {
@@ -71,7 +111,8 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         }
 
         var existing = _store.Rules.FirstOrDefault(rule => rule.UserId == user.Id
-            && rule.ItemId == itemId && rule.PersonalItemName is not null);
+            && rule.ItemId == itemId && rule.PersonalItemName is not null
+            && (video ? rule.PersonalItemType is "Movie" or "Series" : rule.PersonalItemType is "Audio" or "MusicAlbum"));
         if (existing is not null)
         {
             await _service.ApplyAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -79,7 +120,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         }
 
         var item = itemId == Guid.Empty ? null : _library.GetItemById<BaseItem>(itemId, user);
-        if (item is not Audio and not MusicAlbum)
+        if (video ? item is not Movie and not Series : item is not Audio and not MusicAlbum)
         {
             return NotFound();
         }
@@ -88,17 +129,25 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             Guid.NewGuid(), item.Id, user.Id, null, null, null, null, DateTime.UtcNow)
         {
             PersonalItemName = item.Name,
-            PersonalItemType = item is Audio ? "Audio" : "MusicAlbum"
+            PersonalItemType = item switch
+            {
+                Audio => "Audio",
+                MusicAlbum => "MusicAlbum",
+                Movie => "Movie",
+                Series => "Series",
+                _ => throw new InvalidOperationException("Unsupported personal visibility item.")
+            }
         });
         await _service.ApplyAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         return ToDto(rule, user);
     }
 
-    /// <summary>Unhides one of the caller's personal music rules.</summary>
+    /// <summary>Unhides one of the caller's personal rules.</summary>
     /// <param name="ruleId">The personal rule id.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>No content.</returns>
     [HttpDelete("{ruleId}")]
+    [HttpDelete("~/ProgressSync/PersonalVideoVisibility/{ruleId}")]
     public async Task<ActionResult> Unhide(Guid ruleId, CancellationToken cancellationToken)
     {
         var user = CurrentUser();

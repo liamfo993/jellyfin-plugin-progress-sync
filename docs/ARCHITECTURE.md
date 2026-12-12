@@ -112,6 +112,9 @@ visibility rules continue to apply. Favorites use Jellyfin's existing controls a
 shuffle behavior. The full Now Playing page uses its own playback controls, including for remote
 players. For hidden songs, the personal rules response includes an album artwork id only when the
 caller can access the album. The menu falls back to a music icon if artwork cannot be loaded.
+Movies and series use separate personal-hide endpoints and a separate Watch History tab, keeping
+the existing music endpoints compatible. Series rules also apply to descendants. Artwork uses
+Jellyfin's normal image endpoint and falls back to a type icon when unavailable.
 
 Watch history, playback limits, notifications, media visibility, and progress sync are separate
 tabs in the plugin page navigation. The Progress sync tab groups one-time copies, continuous links,
@@ -151,6 +154,9 @@ Progress sync tab and verify that both users can access the selected item before
 | `GET /PersonalMusicVisibility` | user | List the caller's personal song and album hides |
 | `POST /PersonalMusicVisibility/{itemId}` | user | Hide an accessible song or album for the caller |
 | `DELETE /PersonalMusicVisibility/{ruleId}` | user | Remove the caller's personal hide |
+| `GET /PersonalVideoVisibility` | user | List the caller's personal movie and series hides |
+| `POST /PersonalVideoVisibility/{itemId}` | user | Hide an accessible movie or series for the caller |
+| `DELETE /PersonalVideoVisibility/{ruleId}` | user | Remove the caller's personal hide |
 | `GET /Admin/Pushover` | admin | Pushover event preferences and configured-credential status |
 | `POST /Admin/Pushover` | admin | Save Pushover event preferences and optionally replace or clear credentials |
 | `POST /Admin/Pushover/Test` | admin | Send a test Pushover message |

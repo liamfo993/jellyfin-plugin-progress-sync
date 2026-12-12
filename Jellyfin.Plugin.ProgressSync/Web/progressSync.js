@@ -255,17 +255,19 @@
             || element.dataset.serverid === apiClient.serverId();
     }
 
-    function showMusicError(error) {
-        console.warn(LOG, 'could not hide music', error);
+    function showMusicError(error, video) {
+        console.warn(LOG, 'could not hide ' + (video ? 'video' : 'music'), error);
         if (window.Dashboard && typeof window.Dashboard.alert === 'function') {
-            window.Dashboard.alert('Could not confirm hiding this music (' + errorText(error) + '). Check Hidden music in Watch History before retrying.');
+            window.Dashboard.alert('Could not confirm hiding this ' + (video ? 'title' : 'music') + ' ('
+                + errorText(error) + '). Check ' + (video ? 'Hidden movies and series' : 'Hidden music')
+                + ' in Watch History before retrying.');
         }
     }
 
-    function musicHideButton(getItemId, removeAfterHide, getPlayback) {
+    function musicHideButton(getItemId, removeAfterHide, getPlayback, video) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'paper-icon-button-light psHideMusic';
+        button.className = 'paper-icon-button-light ' + (video ? 'psHideVideo' : 'psHideMusic');
         button.title = 'Hide for me';
         button.setAttribute('aria-label', 'Hide for me');
         button.setAttribute('data-action', 'none');
@@ -281,13 +283,24 @@
             const itemId = getItemId();
             if (!apiClient || !itemId || button.disabled) return;
             const userId = apiClient.getCurrentUserId();
+            let hidden = false;
             button.disabled = true;
             try {
                 await apiClient.ajax({
                     type: 'POST',
-                    url: apiClient.getUrl('ProgressSync/PersonalMusicVisibility/' + encodeURIComponent(itemId))
+                    url: apiClient.getUrl('ProgressSync/' + (video ? 'PersonalVideoVisibility/' : 'PersonalMusicVisibility/')
+                        + encodeURIComponent(itemId))
                 });
                 if (window.ApiClient !== apiClient || !sameItemId(userId, apiClient.getCurrentUserId())) return;
+                if (video) {
+                    hidden = true;
+                    button.title = 'Hidden for me';
+                    button.setAttribute('aria-label', 'Hidden for me');
+                    if (window.Dashboard && typeof window.Dashboard.alert === 'function') {
+                        window.Dashboard.alert('Hidden for you. To restore it, open Hidden movies and series in Watch History.');
+                    }
+                    return;
+                }
                 const bar = !getPlayback && document.querySelector('.nowPlayingBar:not(.hide)');
                 const playback = getPlayback ? getPlayback() : bar && {
                     root: bar,
@@ -311,9 +324,9 @@
                 }
                 if (removeAfterHide) removeAfterHide();
             } catch (error) {
-                showMusicError(error);
+                showMusicError(error, video);
             } finally {
-                button.disabled = false;
+                button.disabled = hidden;
             }
         });
         return button;
@@ -415,6 +428,12 @@
             }
             if (!item || !SUPPORTED.has(item.Type) || bar.querySelector('.btnProgressSync')) {
                 return;
+            }
+
+            if ((item.Type === 'Movie' || item.Type === 'Series') && !bar.querySelector('.psHideVideo')) {
+                const hideButton = musicHideButton(() => item.Id, null, null, true);
+                hideButton.classList.add('detailButton');
+                bar.insertBefore(hideButton, bar.querySelector('.btnMoreCommands'));
             }
 
             const button = fromHtml(BUTTON_HTML);

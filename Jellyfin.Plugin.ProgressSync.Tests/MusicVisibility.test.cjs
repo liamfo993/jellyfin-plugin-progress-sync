@@ -17,6 +17,7 @@ function setup(ajax) {
     let stops = 0;
     const timers = [];
     const alerts = [];
+    let detailItem;
     const next = { click() { skips++; } };
     const bar = {
         querySelector(selector) {
@@ -46,7 +47,17 @@ function setup(ajax) {
         getElementById() { return null; },
         querySelector(selector) { return selector === '.nowPlayingBar:not(.hide)' ? bar : null; },
         querySelectorAll(selector) { return selector === '#nowPlayingPage' ? [page] : []; },
-        createElement() {
+        createElement(tag) {
+            if (tag === 'template') {
+                return {
+                    content: {},
+                    set innerHTML(html) {
+                        this.content.firstElementChild = document.createElement('button');
+                        this.content.firstElementChild.className = html.includes('btnProgressSyncStatus')
+                            ? 'btnProgressSyncStatus' : 'btnProgressSync';
+                    }
+                };
+            }
             return {
                 children: [], listeners: {}, dataset: {}, style: {}, hidden: false,
                 classList: { add() {} },
@@ -59,17 +70,20 @@ function setup(ajax) {
     const apiClient = {
         getCurrentUserId: () => 'user',
         getUrl: route => route,
+        getItem: async () => detailItem,
         getJSON: async () => ({ Enabled: false }),
         ajax
     };
     const window = { ApiClient: apiClient, Dashboard: { alert: text => alerts.push(text) }, addEventListener() {} };
-    vm.runInNewContext(source.replace('})();', 'window.testMusicHideButton = musicHideButton; window.testAddMusicControls = addMusicControls;\n})();'), {
+    vm.runInNewContext(source.replace('})();', 'window.testMusicHideButton = musicHideButton; window.testAddMusicControls = addMusicControls; window.testHandleView = handleView;\n})();'), {
         window, document, console, URLSearchParams, MutationObserver: class { observe() {} },
         queueMicrotask() {}, requestAnimationFrame() {}, setTimeout(callback) { timers.push(callback); }
     });
     return {
         button: window.testMusicHideButton(() => 'song-a'),
         addControls: window.testAddMusicControls,
+        handleView: window.testHandleView,
+        setDetailItem(item) { detailItem = item; },
         get pageButton() { return pageButton; },
         setPagePlaying(id, type = 'Audio') { pagePlayingId = id; pagePlayingType = type; },
         setPlaying(id) { playingId = id; },
@@ -81,6 +95,55 @@ function setup(ajax) {
         alerts
     };
 }
+
+test('movie and series detail pages add a personal hide button without replacing sync controls', async () => {
+    for (const type of ['Movie', 'Series']) {
+        const requests = [];
+        const ui = setup(async request => { requests.push(request); });
+        ui.setDetailItem({ Id: 'video-1', Type: type });
+        const buttons = [];
+        const bar = {
+            querySelector(selector) { return buttons.find(button => button.className.split(' ').includes(selector.slice(1))) || null; },
+            insertBefore(button) { buttons.push(button); }
+        };
+        await ui.handleView({ querySelector: () => bar }, 'video-1');
+        const hide = buttons.find(button => button.className.includes('psHideVideo'));
+        assert.ok(hide, `missing ${type} hide button`);
+        assert.ok(buttons.some(button => button.className === 'btnProgressSync'));
+        await click(hide);
+        assert.equal(requests[0].url, 'ProgressSync/PersonalVideoVisibility/video-1');
+        assert.equal(hide.disabled, true);
+        assert.equal(ui.skips, 0);
+        assert.match(ui.alerts[0], /Hidden movies and series/);
+    }
+});
+
+test('episode details do not offer the movie and series hide action', async () => {
+    const ui = setup(async () => {});
+    ui.setDetailItem({ Id: 'episode', Type: 'Episode' });
+    const buttons = [];
+    const bar = {
+        querySelector() { return null; },
+        insertBefore(button) { buttons.push(button); }
+    };
+    await ui.handleView({ querySelector: () => bar }, 'episode');
+    assert.ok(!buttons.some(button => button.className.includes('psHideVideo')));
+});
+
+test('movie hide failures remain retryable and report the correct history tab', async () => {
+    const ui = setup(async () => { throw { status: 500 }; });
+    ui.setDetailItem({ Id: 'video-1', Type: 'Movie' });
+    const buttons = [];
+    const bar = {
+        querySelector() { return null; },
+        insertBefore(button) { buttons.push(button); }
+    };
+    await ui.handleView({ querySelector: () => bar }, 'video-1');
+    const hide = buttons.find(button => button.className.includes('psHideVideo'));
+    await click(hide);
+    assert.equal(hide.disabled, false);
+    assert.match(ui.alerts[0], /Hidden movies and series/);
+});
 
 test('full Now Playing page hides its current audio and skips its own player', async () => {
     const requests = [];

@@ -7,6 +7,7 @@ using Jellyfin.Plugin.ProgressSync.Models;
 using Jellyfin.Plugin.ProgressSync.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Querying;
@@ -94,6 +95,44 @@ public sealed class MediaVisibilityServiceTests : IDisposable
         Assert.DoesNotContain(rule.VisibilityTag, track.Tags);
         Assert.Equal(["existing-tag"], targetPolicy.BlockedTags);
         users.Verify(manager => manager.UpdatePolicyAsync(target.Id, targetPolicy), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task ApplyAsync_HidesSeriesEpisodesOnlyForTargetUser()
+    {
+        var target = CreateUser("target");
+        var other = CreateUser("other");
+        var targetPolicy = new UserPolicy();
+        var otherPolicy = new UserPolicy();
+        var users = new Mock<IUserManager>();
+        users.Setup(manager => manager.GetUsers()).Returns([target, other]);
+        users.Setup(manager => manager.GetUserDto(target, string.Empty)).Returns(new UserDto { Policy = targetPolicy });
+        users.Setup(manager => manager.GetUserDto(other, string.Empty)).Returns(new UserDto { Policy = otherPolicy });
+        users.Setup(manager => manager.UpdatePolicyAsync(It.IsAny<Guid>(), It.IsAny<UserPolicy>())).Returns(Task.CompletedTask);
+        var series = new Series { Id = Guid.NewGuid(), Name = "Series" };
+        var episode = new Episode { Id = Guid.NewGuid(), Name = "Episode", SeriesId = series.Id };
+        var library = new Mock<ILibraryManager>();
+        library.Setup(manager => manager.GetItemById<BaseItem>(series.Id)).Returns(series);
+        library.Setup(manager => manager.GetItemsResult(It.IsAny<InternalItemsQuery>()))
+            .Returns(new QueryResult<BaseItem>([episode]));
+        library.Setup(manager => manager.UpdateItemAsync(
+            It.IsAny<BaseItem>(), It.IsAny<BaseItem>(), ItemUpdateType.MetadataEdit, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var store = NewStore();
+        var rule = new MediaVisibilityRule(Guid.NewGuid(), series.Id, target.Id, null, null, null, null, DateTime.UtcNow)
+        {
+            PersonalItemName = series.Name,
+            PersonalItemType = "Series"
+        };
+        store.Add(rule);
+        var service = new MediaVisibilityService(library.Object, users.Object, store, NullLogger<MediaVisibilityService>.Instance);
+
+        await service.ApplyAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains(rule.VisibilityTag, series.Tags);
+        Assert.Contains(rule.VisibilityTag, episode.Tags);
+        Assert.Contains(rule.VisibilityTag, targetPolicy.BlockedTags);
+        Assert.DoesNotContain(rule.VisibilityTag, otherPolicy.BlockedTags);
     }
 
     [Fact]

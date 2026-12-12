@@ -40,7 +40,7 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         + '.ps-wh-poster{position:relative;display:grid;overflow:hidden;aspect-ratio:2/3;place-items:center;background:rgba(0,164,220,.12)}'
         + '.ps-wh-poster img{width:100%;height:100%;object-fit:cover}'
         + '.ps-wh-music-art{aspect-ratio:1}'
-        + '.ps-wh-music-art .material-icons{font-size:3em}'
+        + '.ps-wh-poster .material-icons{font-size:3em}'
         + '.ps-wh-details{display:grid;gap:.45em;padding:.8em}'
         + '.ps-wh-title{display:-webkit-box;overflow:hidden;min-height:2.8em;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-weight:600;line-height:1.4}'
         + '.ps-wh-empty{grid-column:1/-1;padding:1em;border:1px dashed rgba(255,255,255,.16);border-radius:8px;color:var(--secondary-text-color,#aaa);text-align:center}'
@@ -121,7 +121,8 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         const isOwnHistory = currentUserId && String(currentUserId).replace(/-/g, '').toLowerCase()
             === String(user.Id).replace(/-/g, '').toLowerCase();
         const historyViews = isOwnHistory
-            ? [...HISTORY_VIEWS, { key: 'hiddenMusic', label: 'Hidden music' }]
+            ? [...HISTORY_VIEWS, { key: 'hiddenMusic', label: 'Hidden music' },
+                { key: 'hiddenVideo', label: 'Hidden movies and series' }]
             : HISTORY_VIEWS;
         const views = historyViews.map((view, index) => {
             const panelId = 'ps-wh-' + dialogId + '-' + view.key + '-' + user.Id.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -265,21 +266,26 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             }
         }
 
-        const hiddenMusic = views.find(view => view.key === 'hiddenMusic');
-        async function loadHiddenMusic() {
-            if (!hiddenMusic) return;
+        async function loadHiddenRules(key, route, description) {
+            const view = views.find(candidate => candidate.key === key);
+            if (!view) return;
             try {
-                const rules = await apiClient.getJSON(apiClient.getUrl('ProgressSync/PersonalMusicVisibility'));
-                if (!Array.isArray(rules)) throw new Error('Invalid hidden music response');
-                if (card.isConnected) renderHiddenMusic(hiddenMusic, rules);
+                const rules = await apiClient.getJSON(apiClient.getUrl(route));
+                if (!Array.isArray(rules)) throw new Error('Invalid hidden items response');
+                if (card.isConnected) renderHiddenRules(view, rules, route);
             } catch (error) {
                 allLoaded = false;
-                populateGrid(hiddenMusic.grid, [], 'Could not load hidden music (' + errorText(error) + ').');
-                console.warn('[ProgressSync]', 'could not load hidden music', error);
+                populateGrid(view.grid, [], 'Could not load ' + description + ' (' + errorText(error) + ').');
+                console.warn('[ProgressSync]', 'could not load ' + description, error);
             }
         }
 
-        await Promise.all([loadGroup(false), loadGroup(true), loadHiddenMusic()]);
+        await Promise.all([
+            loadGroup(false),
+            loadGroup(true),
+            loadHiddenRules('hiddenMusic', 'ProgressSync/PersonalMusicVisibility', 'hidden music'),
+            loadHiddenRules('hiddenVideo', 'ProgressSync/PersonalVideoVisibility', 'hidden movies and series')
+        ]);
         if (!card.isConnected) {
             return;
         }
@@ -292,11 +298,12 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         delete card.dataset.loading;
     }
 
-    function renderHiddenMusic(view, rules) {
+    function renderHiddenRules(view, rules, route) {
+        const video = view.key === 'hiddenVideo';
         view.grid.replaceChildren();
         view.tab.textContent = view.label + ' (' + rules.length + ')';
         if (!rules.length) {
-            populateGrid(view.grid, [], 'No personally hidden songs or albums.');
+            populateGrid(view.grid, [], video ? 'No personally hidden movies or series.' : 'No personally hidden songs or albums.');
             return;
         }
 
@@ -304,7 +311,7 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             const card = document.createElement('div');
             card.className = 'ps-wh-card';
             const artwork = document.createElement('div');
-            artwork.className = 'ps-wh-poster ps-wh-music-art';
+            artwork.className = video ? 'ps-wh-poster' : 'ps-wh-poster ps-wh-music-art';
             const image = document.createElement('img');
             image.alt = '';
             image.loading = 'lazy';
@@ -319,7 +326,9 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                 const icon = document.createElement('span');
                 icon.className = 'material-icons';
                 icon.setAttribute('aria-hidden', 'true');
-                icon.textContent = rule.ItemType === 'MusicAlbum' ? 'album' : 'music_note';
+                icon.textContent = rule.ItemType === 'MusicAlbum' ? 'album'
+                    : rule.ItemType === 'Movie' ? 'movie'
+                        : rule.ItemType === 'Series' ? 'tv' : 'music_note';
                 artwork.replaceChildren(icon);
             });
             artwork.appendChild(image);
@@ -329,7 +338,9 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             title.className = 'ps-wh-title';
             title.textContent = rule.ItemName;
             const type = document.createElement('span');
-            type.textContent = rule.ItemType === 'MusicAlbum' ? 'Album' : 'Song';
+            type.textContent = rule.ItemType === 'MusicAlbum' ? 'Album'
+                : rule.ItemType === 'Movie' ? 'Movie'
+                    : rule.ItemType === 'Series' ? 'Series' : 'Song';
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = 'Unhide';
@@ -340,13 +351,13 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                 try {
                     await apiClient.ajax({
                         type: 'DELETE',
-                        url: apiClient.getUrl('ProgressSync/PersonalMusicVisibility/' + encodeURIComponent(rule.Id))
+                        url: apiClient.getUrl(route + '/' + encodeURIComponent(rule.Id))
                     });
-                    renderHiddenMusic(view, rules.filter(candidate => candidate.Id !== rule.Id));
+                    renderHiddenRules(view, rules.filter(candidate => candidate.Id !== rule.Id), route);
                 } catch (error) {
                     button.disabled = false;
                     message.textContent = 'Could not unhide (' + errorText(error) + ').';
-                    console.warn('[ProgressSync]', 'could not unhide music', error);
+                    console.warn('[ProgressSync]', 'could not unhide item', error);
                 }
             });
             details.append(title, type, button, message);

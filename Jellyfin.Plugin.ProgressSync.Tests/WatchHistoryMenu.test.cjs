@@ -186,6 +186,44 @@ test('only the current user can view and unhide their hidden music', async () =>
     assert.equal(hiddenGrid.children[0].textContent, 'No personally hidden songs or albums.');
 });
 
+test('hidden movies and series show artwork and unhide only the selected rule', async () => {
+    const calls = [];
+    const { dialogElements } = setup(false, route => {
+        if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'alice', Name: 'Alice' }, { Id: 'bob', Name: 'Bob' }];
+        if (route.endsWith('/PersonalVideoVisibility')) return [
+            { Id: 'movie-rule', ItemId: 'movie1', ItemName: 'Hidden movie', ItemType: 'Movie' },
+            { Id: 'series-rule', ItemId: 'series1', ItemName: 'Hidden series', ItemType: 'Series' }
+        ];
+        return [];
+    }, fakeTimers(), 'alice', async request => { calls.push(request); });
+    await new Promise(resolve => setImmediate(resolve));
+    const [alice, bob] = dialogElements.get('.ps-wh-users').children;
+    alice.open = true;
+    alice.listeners.toggle();
+    bob.open = true;
+    bob.listeners.toggle();
+    await new Promise(resolve => setImmediate(resolve));
+    const content = alice.children[1];
+    const tabs = content.children[1].children;
+    const tab = tabs.find(item => item.textContent === 'Hidden movies and series (2)');
+    assert.ok(tab);
+    assert.ok(!bob.children[1].children[1].children.some(item => item.textContent.startsWith('Hidden movies')));
+    tab.listeners.click();
+    const grid = content.children[8];
+    const [movieArt, movieDetails] = grid.children[0].children;
+    const [seriesArt, seriesDetails] = grid.children[1].children;
+    assert.equal(movieArt.children[0].src, 'image/movie1');
+    assert.equal(seriesArt.children[0].src, 'image/series1');
+    assert.equal(seriesDetails.children[0].textContent, 'Hidden series');
+    seriesArt.children[0].listeners.error();
+    assert.equal(seriesArt.children[0].textContent, 'tv');
+    await movieDetails.children[2].listeners.click();
+    assert.equal(calls[0].url, 'ProgressSync/PersonalVideoVisibility/movie-rule');
+    assert.equal(grid.children.length, 1);
+    assert.equal(grid.children[0].children[1].children[0].textContent, 'Hidden series');
+    assert.equal(tab.textContent, 'Hidden movies and series (1)');
+});
+
 test('uses a fullscreen dialog on compact layouts', () => {
     const { options } = setup(true);
     assert.equal(options[0].size, 'fullscreen');

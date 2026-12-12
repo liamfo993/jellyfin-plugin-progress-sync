@@ -9,6 +9,8 @@ using Jellyfin.Plugin.ProgressSync.Models;
 using Jellyfin.Plugin.ProgressSync.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
@@ -96,6 +98,50 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
         _server.Hidden.Add((_alice.Id, album.Id));
         Assert.Null(Assert.Single(alice.Get().Value!).ArtworkItemId);
         Assert.Empty(As(_bob).Get().Value!);
+    }
+
+    [Fact]
+    public async Task VideoHides_ArePrivateIdempotentAndSeparateFromMusicAndAdminRules()
+    {
+        var movie = _server.AddItem(new Movie { Id = Guid.NewGuid(), Name = "Movie" });
+        var series = _server.AddItem(new Series { Id = Guid.NewGuid(), Name = "Series" });
+        var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });
+        var alice = As(_alice);
+        var bob = As(_bob);
+        var token = TestContext.Current.CancellationToken;
+        var first = (await alice.HideVideo(movie.Id, token)).Value!;
+        var repeated = (await alice.HideVideo(movie.Id, token)).Value!;
+        var show = (await alice.HideVideo(series.Id, token)).Value!;
+        await alice.Hide(song.Id, token);
+
+        Assert.Equal(first.Id, repeated.Id);
+        Assert.Equal("Movie", first.ItemType);
+        Assert.Equal("Series", show.ItemType);
+        Assert.Equal(2, alice.GetVideos().Value!.Count);
+        Assert.Single(alice.Get().Value!);
+        Assert.Empty(bob.GetVideos().Value!);
+        Assert.Equal(404, Status(await bob.Unhide(first.Id, token)));
+        var adminRule = new MediaVisibilityRule(Guid.NewGuid(), movie.Id, _alice.Id, null, null, null, null, DateTime.UtcNow);
+        _store.Add(adminRule);
+        Assert.Equal(404, Status(await alice.Unhide(adminRule.Id, token)));
+        Assert.Equal(204, Status(await alice.Unhide(first.Id, token)));
+        Assert.Contains(adminRule, _store.Rules);
+        Assert.Single(alice.GetVideos().Value!);
+    }
+
+    [Fact]
+    public async Task HideVideo_RejectsMissingUserUnsupportedAndInaccessibleItems()
+    {
+        var movie = _server.AddItem(new Movie { Id = Guid.NewGuid(), Name = "Movie" });
+        var series = _server.AddItem(new Series { Id = Guid.NewGuid(), Name = "Series" });
+        var episode = _server.AddItem(new Episode { Id = Guid.NewGuid(), Name = "Episode" });
+        var token = TestContext.Current.CancellationToken;
+        _server.Hidden.Add((_alice.Id, series.Id));
+        Assert.Equal(403, Status(As(null).GetVideos()));
+        Assert.Equal(403, Status(await As(null).HideVideo(movie.Id, token)));
+        Assert.Equal(404, Status(await As(_alice).HideVideo(series.Id, token)));
+        Assert.Equal(404, Status(await As(_alice).HideVideo(episode.Id, token)));
+        Assert.Equal(404, Status(await As(_alice).HideVideo(Guid.Empty, token)));
     }
 
     [Fact]

@@ -18,4 +18,4 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Add a hide button to the full Now Playing page and artwork for hidden music in Watch History.
+  Add per-user movie and series hiding with artwork and unhide controls in Watch History.
