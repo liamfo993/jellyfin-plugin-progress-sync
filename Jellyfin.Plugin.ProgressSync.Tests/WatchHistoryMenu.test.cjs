@@ -196,7 +196,7 @@ test('other users hidden music can be hidden for the viewer but not unhidden for
     assert.equal(bobGrid.children[0].children[1].children[2].textContent, 'Hidden for you');
     hiddenTab.listeners.click();
     const hiddenGrid = aliceContent.children[7];
-    const [artwork, details] = hiddenGrid.children[0].children;
+    const [artwork, details] = hiddenGrid.children[1].children;
     assert.equal(artwork.children[0].src, 'image/song1');
     assert.equal(details.children[0].textContent, 'Hidden song');
     artwork.children[0].listeners.error();
@@ -261,18 +261,51 @@ test('hidden movies and series show artwork and unhide only the selected rule', 
     assert.ok(bob.children[1].children[1].children.some(item => item.textContent === 'Hidden movies and series (0)'));
     tab.listeners.click();
     const grid = content.children[8];
-    const [movieArt, movieDetails] = grid.children[0].children;
-    const [seriesArt, seriesDetails] = grid.children[1].children;
+    const [movieArt, movieDetails] = grid.children[1].children;
+    const [seriesArt, seriesDetails] = grid.children[2].children;
     assert.equal(movieArt.children[0].src, 'image/movie1');
     assert.equal(seriesArt.children[0].src, 'image/series1');
     assert.equal(seriesDetails.children[0].textContent, 'Hidden series');
     seriesArt.children[0].listeners.error();
     assert.equal(seriesArt.children[0].textContent, 'tv');
-    await movieDetails.children[2].listeners.click();
+    const unhide = movieDetails.children[2];
+    const pending = unhide.listeners.click();
+    assert.equal(unhide.disabled, true);
+    assert.equal(unhide.getAttribute('aria-busy'), 'true');
+    await pending;
     assert.equal(calls[0].url, 'ProgressSync/PersonalVideoVisibility/movie-rule');
-    assert.equal(grid.children.length, 1);
-    assert.equal(grid.children[0].children[1].children[0].textContent, 'Hidden series');
+    assert.equal(grid.children.length, 2);
+    assert.equal(grid.children[1].children[1].children[0].textContent, 'Hidden series');
     assert.equal(tab.textContent, 'Hidden movies and series (1)');
+});
+
+test('unhide all removes every hidden rule with progress and keeps failures', async () => {
+    const calls = [];
+    const { dialogElements } = setup(false, route => {
+        if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'alice', Name: 'Alice' }];
+        if (route.endsWith('/PersonalVideoVisibility')) return [
+            { Id: 'a', ItemId: 'm1', ItemName: 'A', ItemType: 'Movie' },
+            { Id: 'b', ItemId: 'm2', ItemName: 'B', ItemType: 'Movie' }
+        ];
+        return [];
+    }, fakeTimers(), 'alice', async request => {
+        calls.push(request);
+        if (request.url.endsWith('/b')) throw { status: 500 };
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const alice = dialogElements.get('.ps-wh-users').children[0];
+    alice.open = true;
+    alice.listeners.toggle();
+    await new Promise(resolve => setImmediate(resolve));
+    const grid = alice.children[1].children[8];
+    const [button] = grid.children[0].children;
+    assert.equal(button.textContent, 'Unhide all (2)');
+    await button.listeners.click();
+    assert.deepEqual(calls.map(call => call.url), [
+        'ProgressSync/PersonalVideoVisibility/a', 'ProgressSync/PersonalVideoVisibility/b']);
+    assert.equal(grid.children.length, 2);
+    assert.equal(grid.children[1].children[1].children[0].textContent, 'B');
+    assert.match(grid.children[0].children[1].textContent, /Could not unhide 1 item/);
 });
 
 test('uses a fullscreen dialog on compact layouts', () => {

@@ -43,6 +43,10 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         + '.ps-wh-poster .material-icons{font-size:3em}'
         + '.ps-wh-details{display:grid;gap:.45em;padding:.8em}'
         + '.ps-wh-title{display:-webkit-box;overflow:hidden;min-height:2.8em;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-weight:600;line-height:1.4}'
+        + '@keyframes ps-wh-spin{to{transform:rotate(360deg)}}'
+        + '.ps-wh-spinner{display:inline-block;width:1em;height:1em;box-sizing:border-box;margin-right:.5em;vertical-align:-.15em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:ps-wh-spin .8s linear infinite}'
+        + '@media(prefers-reduced-motion:reduce){.ps-wh-spinner{animation:none}}'
+        + '.ps-wh-bulk{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:.75em}'
         + '.ps-wh-empty{grid-column:1/-1;padding:1em;border:1px dashed rgba(255,255,255,.16);border-radius:8px;color:var(--secondary-text-color,#aaa);text-align:center}'
         + '.ps-wh-progress{display:grid;gap:.35em}'
         + '.ps-wh-progress-track{height:.4em;overflow:hidden;border-radius:999px;background:rgba(255,255,255,.16)}'
@@ -316,7 +320,7 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         delete card.dataset.loading;
     }
 
-    function renderHiddenRules(view, rules, route, canUnhide) {
+    function renderHiddenRules(view, rules, route, canUnhide, notice) {
         const video = view.key === 'hiddenVideo';
         view.grid.replaceChildren();
         view.tab.textContent = view.label + ' (' + rules.length + ')';
@@ -324,6 +328,8 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             populateGrid(view.grid, [], video ? 'No personally hidden movies or series.' : 'No personally hidden songs or albums.');
             return;
         }
+
+        if (canUnhide) view.grid.appendChild(createBulkUnhide(view, rules, route, notice));
 
         for (const rule of rules) {
             const card = document.createElement('div');
@@ -367,7 +373,11 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                 const message = document.createElement('span');
                 message.setAttribute('role', 'status');
                 button.addEventListener('click', async function () {
+                    if (button.disabled) return;
                     button.disabled = true;
+                    button.setAttribute('aria-busy', 'true');
+                    button.replaceChildren(spinner(), 'Unhiding…');
+                    message.textContent = '';
                     try {
                         await apiClient.ajax({
                             type: 'DELETE',
@@ -376,6 +386,8 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                         renderHiddenRules(view, rules.filter(candidate => candidate.Id !== rule.Id), route, true);
                     } catch (error) {
                         button.disabled = false;
+                        button.setAttribute('aria-busy', 'false');
+                        button.textContent = 'Unhide';
                         message.textContent = 'Could not unhide (' + errorText(error) + ').';
                         console.warn('[ProgressSync]', 'could not unhide item', error);
                     }
@@ -427,6 +439,59 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             card.append(artwork, details);
             view.grid.appendChild(card);
         }
+    }
+
+    function spinner() {
+        const element = document.createElement('span');
+        element.className = 'ps-wh-spinner';
+        element.setAttribute('aria-hidden', 'true');
+        return element;
+    }
+
+    function createBulkUnhide(view, rules, route, notice) {
+        const bar = document.createElement('div');
+        bar.className = 'ps-wh-bulk';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Unhide all (' + rules.length + ')';
+        const message = document.createElement('span');
+        message.setAttribute('role', 'status');
+        message.setAttribute('aria-live', 'polite');
+        message.textContent = notice || '';
+        button.addEventListener('click', async function () {
+            if (button.disabled) return;
+            button.disabled = true;
+            try {
+                const confirmed = await new Promise(resolve => {
+                    window.Dashboard.confirm('Unhide all ' + rules.length + ' item(s) for your account?', 'Unhide all', resolve);
+                });
+                if (!confirmed) return;
+                button.setAttribute('aria-busy', 'true');
+                const remaining = [];
+                for (let index = 0; index < rules.length; index++) {
+                    button.replaceChildren(spinner(), 'Unhiding ' + (index + 1) + ' of ' + rules.length + '…');
+                    try {
+                        await apiClient.ajax({
+                            type: 'DELETE',
+                            url: apiClient.getUrl(route + '/' + encodeURIComponent(rules[index].Id))
+                        });
+                    } catch (error) {
+                        remaining.push(rules[index]);
+                        console.warn('[ProgressSync]', 'could not unhide item', error);
+                    }
+                }
+                renderHiddenRules(view, remaining, route, true,
+                    remaining.length ? 'Could not unhide ' + remaining.length + ' item(s). Try again.' : '');
+            } finally {
+                if (bar.isConnected) {
+                    button.disabled = false;
+                    button.setAttribute('aria-busy', 'false');
+                    button.textContent = 'Unhide all (' + rules.length + ')';
+                }
+            }
+        });
+        bar.append(button, message);
+        return bar;
     }
 
     function showTab(selectedView, views) {

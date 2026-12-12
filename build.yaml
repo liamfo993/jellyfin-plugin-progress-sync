@@ -18,5 +18,5 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Show progress while hiding items, including bulk selections.
-  Show matching synced hides in permitted users' Watch History when they are also hidden for the viewer.
+  Show a loading indicator while unhiding items in Watch History.
+  Add an Unhide all button to your hidden music and hidden movies and series tabs.
