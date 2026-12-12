@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Data;
+using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
+using Jellyfin.Plugin.ProgressSync.Models;
+using Jellyfin.Plugin.ProgressSync.Services;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Library;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Jellyfin.Plugin.ProgressSync.Api;
+
+/// <summary>Personal music visibility rules for the authenticated user.</summary>
+[ApiController]
+[Route("ProgressSync/PersonalMusicVisibility")]
+[Authorize]
+public sealed class PersonalMusicVisibilityController : ControllerBase
+{
+    private readonly IUserManager _users;
+    private readonly ILibraryManager _library;
+    private readonly MediaVisibilityStore _store;
+    private readonly MediaVisibilityService _service;
+
+    /// <summary>Initializes a new instance of the <see cref="PersonalMusicVisibilityController"/> class.</summary>
+    /// <param name="users">The user manager.</param>
+    /// <param name="library">The library manager.</param>
+    /// <param name="store">The visibility store.</param>
+    /// <param name="service">The visibility service.</param>
+    public PersonalMusicVisibilityController(IUserManager users, ILibraryManager library, MediaVisibilityStore store, MediaVisibilityService service)
+    {
+        _users = users;
+        _library = library;
+        _store = store;
+        _service = service;
+    }
+
+    /// <summary>Lists the caller's personal music hides.</summary>
+    /// <returns>The caller's rules.</returns>
+    [HttpGet]
+    public ActionResult<IReadOnlyList<MediaVisibilityRuleDto>> Get()
+    {
+        var user = CurrentUser();
+        if (user is null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        return _store.Rules.Where(rule => rule.UserId == user.Id && rule.PersonalItemName is not null)
+            .OrderBy(rule => rule.PersonalItemName, StringComparer.OrdinalIgnoreCase)
+            .Select(ToDto).ToList();
+    }
+
+    /// <summary>Hides an accessible song or album for the caller.</summary>
+    /// <param name="itemId">The item to hide.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The personal visibility rule.</returns>
+    [HttpPost("{itemId}")]
+    public async Task<ActionResult<MediaVisibilityRuleDto>> Hide(Guid itemId, CancellationToken cancellationToken)
+    {
+        var user = CurrentUser();
+        if (user is null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var existing = _store.Rules.FirstOrDefault(rule => rule.UserId == user.Id
+            && rule.ItemId == itemId && rule.PersonalItemName is not null);
+        if (existing is not null)
+        {
+            await _service.ApplyAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            return ToDto(existing);
+        }
+
+        var item = itemId == Guid.Empty ? null : _library.GetItemById<BaseItem>(itemId, user);
+        if (item is not Audio and not MusicAlbum)
+        {
+            return NotFound();
+        }
+
+        var rule = _store.AddPersonal(new MediaVisibilityRule(
+            Guid.NewGuid(), item.Id, user.Id, null, null, null, null, DateTime.UtcNow)
+        {
+            PersonalItemName = item.Name,
+            PersonalItemType = item is Audio ? "Audio" : "MusicAlbum"
+        });
+        await _service.ApplyAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        return ToDto(rule);
+    }
+
+    /// <summary>Unhides one of the caller's personal music rules.</summary>
+    /// <param name="ruleId">The personal rule id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("{ruleId}")]
+    public async Task<ActionResult> Unhide(Guid ruleId, CancellationToken cancellationToken)
+    {
+        var user = CurrentUser();
+        if (user is null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var rule = _store.RemovePersonal(ruleId, user.Id);
+        if (rule is null)
+        {
+            return NotFound();
+        }
+
+        try
+        {
+            await _service.ApplyAsync([rule.ItemId], cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            _store.AddPersonal(rule);
+            throw;
+        }
+
+        return NoContent();
+    }
+
+    private User? CurrentUser()
+    {
+        var claim = User.FindFirst("Jellyfin-UserId")?.Value;
+        if (!Guid.TryParse(claim, out var id) || id == Guid.Empty)
+        {
+            return null;
+        }
+
+        var user = _users.GetUserById(id);
+        return user is null || user.HasPermission(PermissionKind.IsDisabled) ? null : user;
+    }
+
+    private static MediaVisibilityRuleDto ToDto(MediaVisibilityRule rule)
+    {
+        return new MediaVisibilityRuleDto(
+            rule.Id,
+            rule.ItemId,
+            rule.PersonalItemName!,
+            rule.PersonalItemType!,
+            rule.UserId,
+            null,
+            null,
+            null,
+            null,
+            null,
+            rule.CreatedUtc);
+    }
+}

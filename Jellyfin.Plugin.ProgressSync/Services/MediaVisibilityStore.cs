@@ -57,6 +57,46 @@ public sealed class MediaVisibilityStore
         }
     }
 
+    /// <summary>Adds a personal rule unless the user already has one for the item.</summary>
+    /// <param name="rule">The personal rule to add.</param>
+    /// <returns>The existing or new rule.</returns>
+    public MediaVisibilityRule AddPersonal(MediaVisibilityRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        lock (_writeLock)
+        {
+            var existing = _rules.FirstOrDefault(candidate => candidate.PersonalItemName is not null
+                && candidate.UserId == rule.UserId && candidate.ItemId == rule.ItemId);
+            if (existing is not null)
+            {
+                return existing;
+            }
+
+            Save(_rules.Append(rule).ToArray());
+            return rule;
+        }
+    }
+
+    /// <summary>Removes a personal rule owned by the specified user.</summary>
+    /// <param name="ruleId">The rule id.</param>
+    /// <param name="userId">The owner id.</param>
+    /// <returns>The removed rule, or null when it is not owned by the user.</returns>
+    public MediaVisibilityRule? RemovePersonal(Guid ruleId, Guid userId)
+    {
+        lock (_writeLock)
+        {
+            var rule = _rules.FirstOrDefault(candidate => candidate.Id == ruleId
+                && candidate.UserId == userId && candidate.PersonalItemName is not null);
+            if (rule is null)
+            {
+                return null;
+            }
+
+            Save(_rules.Where(candidate => candidate.Id != ruleId).ToArray());
+            return rule;
+        }
+    }
+
     /// <summary>Adds and persists several rules together.</summary>
     /// <param name="rules">The rules to add.</param>
     public void AddRange(IEnumerable<MediaVisibilityRule> rules)

@@ -181,9 +181,31 @@
         module.default(apiClient, dialogHelper);
     }
 
-    const menuObserver = new MutationObserver(refreshWatchHistoryMenu);
+    let musicControlsPending = false;
+    const musicControlRoots = new Set();
+    const menuObserver = new MutationObserver(function (mutations) {
+        refreshWatchHistoryMenu();
+        for (const mutation of mutations) {
+            if (mutation.target.matches && mutation.target.matches('.nowPlayingBarUserDataButtons')) {
+                musicControlRoots.add(mutation.target);
+            }
+            for (const node of mutation.addedNodes) {
+                if (node.nodeType === 1) musicControlRoots.add(node);
+            }
+        }
+        if (!musicControlRoots.size) return;
+        if (!musicControlsPending) {
+            musicControlsPending = true;
+            requestAnimationFrame(function () {
+                musicControlsPending = false;
+                for (const root of musicControlRoots) addMusicControls(root);
+                musicControlRoots.clear();
+            });
+        }
+    });
     menuObserver.observe(document.body, { childList: true, subtree: true });
     refreshWatchHistoryMenu();
+    addMusicControls(document);
     window.addEventListener('progressSync:watchHistoryMenuChanged', function (event) {
         setWatchHistoryMenuEnabled(Boolean(event.detail && event.detail.Enabled));
     });
@@ -221,6 +243,124 @@
         return template.content.firstElementChild;
     }
 
+    function sameItemId(first, second) {
+        return first && second && String(first).replace(/-/g, '').toLowerCase()
+            === String(second).replace(/-/g, '').toLowerCase();
+    }
+
+    function isCurrentServer(element) {
+        const apiClient = window.ApiClient;
+        return !element.dataset.serverid || !apiClient || typeof apiClient.serverId !== 'function'
+            || element.dataset.serverid === apiClient.serverId();
+    }
+
+    function showMusicError(error) {
+        console.warn(LOG, 'could not hide music', error);
+        if (window.Dashboard && typeof window.Dashboard.alert === 'function') {
+            window.Dashboard.alert('Could not confirm hiding this music (' + errorText(error) + '). Check Hidden music in Watch History before retrying.');
+        }
+    }
+
+    function musicHideButton(getItemId, removeAfterHide) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'paper-icon-button-light psHideMusic';
+        button.title = 'Hide for me';
+        button.setAttribute('aria-label', 'Hide for me');
+        button.setAttribute('data-action', 'none');
+        const icon = document.createElement('span');
+        icon.className = 'material-icons';
+        icon.textContent = 'thumb_down';
+        icon.setAttribute('aria-hidden', 'true');
+        button.appendChild(icon);
+        button.addEventListener('click', async function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            const apiClient = window.ApiClient;
+            const itemId = getItemId();
+            if (!apiClient || !itemId || button.disabled) return;
+            const userId = apiClient.getCurrentUserId();
+            button.disabled = true;
+            try {
+                await apiClient.ajax({
+                    type: 'POST',
+                    url: apiClient.getUrl('ProgressSync/PersonalMusicVisibility/' + encodeURIComponent(itemId))
+                });
+                if (window.ApiClient !== apiClient || !sameItemId(userId, apiClient.getCurrentUserId())) return;
+                const bar = document.querySelector('.nowPlayingBar:not(.hide)');
+                const playing = bar && bar.querySelector('.nowPlayingBarUserDataButtons [data-itemtype="Audio"]');
+                if (playing && isCurrentServer(playing) && sameItemId(itemId, playing.dataset.id)) {
+                    const next = bar.querySelector('.nextTrackButton');
+                    if (next && !next.disabled) {
+                        next.click();
+                        setTimeout(function () {
+                            if (window.ApiClient === apiClient && sameItemId(userId, apiClient.getCurrentUserId())) {
+                                stopIfStillPlaying(bar, itemId);
+                            }
+                        }, 3000);
+                    } else {
+                        stopIfStillPlaying(bar, itemId);
+                    }
+                }
+                if (removeAfterHide) removeAfterHide();
+            } catch (error) {
+                showMusicError(error);
+            } finally {
+                button.disabled = false;
+            }
+        });
+        return button;
+    }
+
+    function stopIfStillPlaying(bar, itemId) {
+        const playing = bar.querySelector('.nowPlayingBarUserDataButtons [data-itemtype="Audio"]');
+        if (!playing || !isCurrentServer(playing) || !sameItemId(itemId, playing.dataset.id)) return;
+        const stop = bar.querySelector('.stopButton');
+        if (stop && !stop.disabled) {
+            stop.click();
+        } else if (window.Dashboard && typeof window.Dashboard.alert === 'function') {
+            window.Dashboard.alert('Music hidden, but playback could not be skipped. Please stop or skip it manually.');
+        } else {
+            console.warn(LOG, 'music was hidden but the current playback could not be skipped');
+        }
+    }
+
+    function addMusicControls(root) {
+        if (!window.ApiClient || !window.ApiClient.getCurrentUserId()) return;
+        const selector = '.card[data-type="Audio"][data-id],.card[data-type="MusicAlbum"][data-id],'
+            + '.listItem[data-type="Audio"][data-id],.listItem[data-type="MusicAlbum"][data-id]';
+        const items = Array.from(root.querySelectorAll(selector));
+        if (root.matches && root.matches(selector)) items.unshift(root);
+        for (const item of items) {
+            if (item.tagName === 'BUTTON' || !isCurrentServer(item) || item.querySelector('.psHideMusic')) continue;
+            const target = item.querySelector('.cardOverlayButton-br') || item.querySelector('.listItem-content')
+                || item.querySelector('.cardBox') || item;
+            target.appendChild(musicHideButton(() => item.dataset.id, () => item.remove()));
+        }
+
+        const bar = document.querySelector('.nowPlayingBar');
+        if (bar && !bar.querySelector('.psHideMusic')) {
+            const target = bar.querySelector('.nowPlayingBarRight');
+            if (target) {
+                const button = musicHideButton(function () {
+                    const playing = bar.querySelector('.nowPlayingBarUserDataButtons [data-itemtype="Audio"]');
+                    return playing && isCurrentServer(playing) && playing.dataset.id;
+                });
+                button.addEventListener('click', function (event) { event.stopPropagation(); });
+                target.appendChild(button);
+            }
+        }
+        if (bar) {
+            const button = bar.querySelector('.psHideMusic');
+            const playing = bar.querySelector('.nowPlayingBarUserDataButtons [data-itemtype="Audio"]');
+            const canHide = playing && isCurrentServer(playing);
+            if (button && button.hidden === Boolean(canHide)) {
+                button.hidden = !canHide;
+                button.style.display = canHide ? '' : 'none';
+            }
+        }
+    }
+
     async function handleView(view, itemId) {
         try {
             const bar = view.querySelector('.mainDetailButtons');
@@ -232,6 +372,14 @@
 
             const apiClient = window.ApiClient;
             const item = await apiClient.getItem(apiClient.getCurrentUserId(), itemId);
+            if (item && (item.Type === 'Audio' || item.Type === 'MusicAlbum')) {
+                if (!bar.querySelector('.psHideMusic')) {
+                    const button = musicHideButton(() => item.Id);
+                    button.classList.add('detailButton');
+                    bar.insertBefore(button, bar.querySelector('.btnMoreCommands'));
+                }
+                return;
+            }
             if (!item || !SUPPORTED.has(item.Type) || bar.querySelector('.btnProgressSync')) {
                 return;
             }

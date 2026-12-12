@@ -15,6 +15,12 @@ public sealed record MediaVisibilityRule(
     int? VisibleThroughDay,
     DateTime CreatedUtc)
 {
+    /// <summary>Gets the name recorded when a user personally hid this item, or null for admin rules.</summary>
+    public string? PersonalItemName { get; init; }
+
+    /// <summary>Gets the type recorded when a user personally hid this item.</summary>
+    public string? PersonalItemType { get; init; }
+
     /// <summary>Gets the tag used to apply this rule through Jellyfin's parental visibility checks.</summary>
     public string VisibilityTag => "ProgressSync.Hidden." + Id.ToString("N");
 

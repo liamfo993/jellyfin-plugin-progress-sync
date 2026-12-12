@@ -133,15 +133,24 @@ public sealed class MediaVisibilityService : IHostedService, IAsyncDisposable
                     if (!item.Tags.Order(StringComparer.OrdinalIgnoreCase)
                         .SequenceEqual(updatedTags.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase))
                     {
+                        var previousTags = item.Tags;
                         item.Tags = updatedTags;
                         var parent = item.ParentId == Guid.Empty
                             ? item
                             : _libraryManager.GetItemById<BaseItem>(item.ParentId) ?? item;
-                        await _libraryManager.UpdateItemAsync(
-                            item,
-                            parent,
-                            ItemUpdateType.MetadataEdit,
-                            cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await _libraryManager.UpdateItemAsync(
+                                item,
+                                parent,
+                                ItemUpdateType.MetadataEdit,
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            item.Tags = previousTags;
+                            throw;
+                        }
                     }
                 }
             }

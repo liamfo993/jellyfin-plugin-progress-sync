@@ -18,4 +18,4 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Show accessible active playback in a live Currently watching tab in Watch History.
+  Add personal song and album hiding, playback controls, and a Hidden music tab in Watch History.

@@ -115,7 +115,13 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         tabs.className = 'ps-wh-tabs';
         tabs.setAttribute('role', 'tablist');
         tabs.setAttribute('aria-label', user.Name + ' watch history');
-        const views = HISTORY_VIEWS.map((view, index) => {
+        const currentUserId = typeof apiClient.getCurrentUserId === 'function' ? apiClient.getCurrentUserId() : null;
+        const isOwnHistory = currentUserId && String(currentUserId).replace(/-/g, '').toLowerCase()
+            === String(user.Id).replace(/-/g, '').toLowerCase();
+        const historyViews = isOwnHistory
+            ? [...HISTORY_VIEWS, { key: 'hiddenMusic', label: 'Hidden music' }]
+            : HISTORY_VIEWS;
+        const views = historyViews.map((view, index) => {
             const panelId = 'ps-wh-' + dialogId + '-' + view.key + '-' + user.Id.replace(/[^a-zA-Z0-9_-]/g, '');
             const tab = document.createElement('button');
             tab.type = 'button';
@@ -257,7 +263,21 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             }
         }
 
-        await Promise.all([loadGroup(false), loadGroup(true)]);
+        const hiddenMusic = views.find(view => view.key === 'hiddenMusic');
+        async function loadHiddenMusic() {
+            if (!hiddenMusic) return;
+            try {
+                const rules = await apiClient.getJSON(apiClient.getUrl('ProgressSync/PersonalMusicVisibility'));
+                if (!Array.isArray(rules)) throw new Error('Invalid hidden music response');
+                if (card.isConnected) renderHiddenMusic(hiddenMusic, rules);
+            } catch (error) {
+                allLoaded = false;
+                populateGrid(hiddenMusic.grid, [], 'Could not load hidden music (' + errorText(error) + ').');
+                console.warn('[ProgressSync]', 'could not load hidden music', error);
+            }
+        }
+
+        await Promise.all([loadGroup(false), loadGroup(true), loadHiddenMusic()]);
         if (!card.isConnected) {
             return;
         }
@@ -268,6 +288,46 @@ export default function openWatchHistory(apiClient, dialogHelper) {
             card.dataset.loaded = 'true';
         }
         delete card.dataset.loading;
+    }
+
+    function renderHiddenMusic(view, rules) {
+        view.grid.replaceChildren();
+        view.tab.textContent = view.label + ' (' + rules.length + ')';
+        if (!rules.length) {
+            populateGrid(view.grid, [], 'No personally hidden songs or albums.');
+            return;
+        }
+
+        for (const rule of rules) {
+            const card = document.createElement('div');
+            card.className = 'ps-wh-card ps-wh-details';
+            const title = document.createElement('span');
+            title.className = 'ps-wh-title';
+            title.textContent = rule.ItemName;
+            const type = document.createElement('span');
+            type.textContent = rule.ItemType === 'MusicAlbum' ? 'Album' : 'Song';
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Unhide';
+            const message = document.createElement('span');
+            message.setAttribute('role', 'status');
+            button.addEventListener('click', async function () {
+                button.disabled = true;
+                try {
+                    await apiClient.ajax({
+                        type: 'DELETE',
+                        url: apiClient.getUrl('ProgressSync/PersonalMusicVisibility/' + encodeURIComponent(rule.Id))
+                    });
+                    renderHiddenMusic(view, rules.filter(candidate => candidate.Id !== rule.Id));
+                } catch (error) {
+                    button.disabled = false;
+                    message.textContent = 'Could not unhide (' + errorText(error) + ').';
+                    console.warn('[ProgressSync]', 'could not unhide music', error);
+                }
+            });
+            card.append(title, type, button, message);
+            view.grid.appendChild(card);
+        }
     }
 
     function showTab(selectedView, views) {

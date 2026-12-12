@@ -91,7 +91,7 @@ function fakeTimers() {
     };
 }
 
-function setup(compactLayout, getJSON, timers = fakeTimers()) {
+function setup(compactLayout, getJSON, timers = fakeTimers(), userId = null, ajax = async () => {}) {
     const dialog = new Element();
     const dialogElements = new Map([
         ['.btnCancel', new Element('button')],
@@ -126,6 +126,8 @@ function setup(compactLayout, getJSON, timers = fakeTimers()) {
 
     const apiClient = {
         getUrl: route => route,
+        getCurrentUserId: () => userId,
+        ajax,
         async getJSON(route) {
             if (getJSON) {
                 return getJSON(route);
@@ -149,6 +151,34 @@ function setup(compactLayout, getJSON, timers = fakeTimers()) {
     context.openWatchHistory(apiClient, dialogHelper);
     return { dialog, dialogElements, options };
 }
+
+test('only the current user can view and unhide their hidden music', async () => {
+    const calls = [];
+    const { dialogElements } = setup(false, route => {
+        if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'alice', Name: 'Alice' }, { Id: 'bob', Name: 'Bob' }];
+        if (route.endsWith('/PersonalMusicVisibility')) return [{ Id: 'rule1', ItemName: 'Hidden song', ItemType: 'Audio' }];
+        return [];
+    }, fakeTimers(), 'alice', async request => { calls.push(request); });
+    await new Promise(resolve => setImmediate(resolve));
+    const [alice, bob] = dialogElements.get('.ps-wh-users').children;
+    alice.open = true;
+    alice.listeners.toggle();
+    bob.open = true;
+    bob.listeners.toggle();
+    await new Promise(resolve => setImmediate(resolve));
+    const aliceContent = alice.children[1];
+    const aliceTabs = aliceContent.children[1].children;
+    const hiddenTab = aliceTabs.find(tab => tab.textContent === 'Hidden music (1)');
+    assert.ok(hiddenTab);
+    assert.ok(!bob.children[1].children[1].children.some(tab => tab.textContent.startsWith('Hidden music')));
+    hiddenTab.listeners.click();
+    const hiddenGrid = aliceContent.children[7];
+    assert.equal(hiddenGrid.children[0].children[0].textContent, 'Hidden song');
+    await hiddenGrid.children[0].children[2].listeners.click();
+    assert.equal(calls[0].type, 'DELETE');
+    assert.equal(calls[0].url, 'ProgressSync/PersonalMusicVisibility/rule1');
+    assert.equal(hiddenGrid.children[0].textContent, 'No personally hidden songs or albums.');
+});
 
 test('uses a fullscreen dialog on compact layouts', () => {
     const { options } = setup(true);

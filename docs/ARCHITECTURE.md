@@ -103,6 +103,14 @@ items only in jellyfin-web, so clients that use Jellyfin's normal item-access AP
 restrictions. Rule data is stored in `media-visibility.json`; only the plugin's own generated tags
 are managed, and unrelated item tags and user policy settings are preserved.
 
+Personal song and album hides use the same enforcement service, with a recorded name and type to
+distinguish them from administrator-created rules. User endpoints only expose and remove the
+caller's own personal rules; item names are snapshots from when the caller could access the item.
+The Web injection adds hide controls and requests a next-track action for a hidden current song.
+The user's Watch History menu lists personal hides and allows them to be removed; other overlapping
+visibility rules continue to apply. Favorites use Jellyfin's existing controls and do not change
+shuffle behavior.
+
 Watch history, playback limits, notifications, media visibility, and progress sync are separate
 tabs in the plugin page navigation. The Progress sync tab groups one-time copies, continuous links,
 and global profiles into separate guided sections.
@@ -138,6 +146,9 @@ Progress sync tab and verify that both users can access the selected item before
 | `GET /Admin/Visibility/Items?search=...` | admin | Search movies, shows, seasons, episodes, albums, and tracks |
 | `POST /Admin/Visibility` | admin | Add an always-hidden or annually scheduled rule for one user or all users |
 | `DELETE /Admin/Visibility/{ruleId}` | admin | Remove a visibility rule |
+| `GET /PersonalMusicVisibility` | user | List the caller's personal song and album hides |
+| `POST /PersonalMusicVisibility/{itemId}` | user | Hide an accessible song or album for the caller |
+| `DELETE /PersonalMusicVisibility/{ruleId}` | user | Remove the caller's personal hide |
 | `GET /Admin/Pushover` | admin | Pushover event preferences and configured-credential status |
 | `POST /Admin/Pushover` | admin | Save Pushover event preferences and optionally replace or clear credentials |
 | `POST /Admin/Pushover/Test` | admin | Send a test Pushover message |
