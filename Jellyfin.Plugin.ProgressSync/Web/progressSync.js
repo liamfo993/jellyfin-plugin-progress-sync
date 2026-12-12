@@ -186,7 +186,8 @@
     const menuObserver = new MutationObserver(function (mutations) {
         refreshWatchHistoryMenu();
         for (const mutation of mutations) {
-            if (mutation.target.matches && mutation.target.matches('.nowPlayingBarUserDataButtons')) {
+            if (mutation.target.matches && mutation.target.matches(
+                '.nowPlayingBarUserDataButtons, .nowPlayingPageUserDataButtons')) {
                 musicControlRoots.add(mutation.target);
             }
             for (const node of mutation.addedNodes) {
@@ -261,7 +262,7 @@
         }
     }
 
-    function musicHideButton(getItemId, removeAfterHide) {
+    function musicHideButton(getItemId, removeAfterHide, getPlayback) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'paper-icon-button-light psHideMusic';
@@ -287,19 +288,25 @@
                     url: apiClient.getUrl('ProgressSync/PersonalMusicVisibility/' + encodeURIComponent(itemId))
                 });
                 if (window.ApiClient !== apiClient || !sameItemId(userId, apiClient.getCurrentUserId())) return;
-                const bar = document.querySelector('.nowPlayingBar:not(.hide)');
-                const playing = bar && bar.querySelector('.nowPlayingBarUserDataButtons [data-itemtype="Audio"]');
+                const bar = !getPlayback && document.querySelector('.nowPlayingBar:not(.hide)');
+                const playback = getPlayback ? getPlayback() : bar && {
+                    root: bar,
+                    playingSelector: '.nowPlayingBarUserDataButtons [data-itemtype="Audio"]',
+                    nextSelector: '.nextTrackButton',
+                    stopSelector: '.stopButton'
+                };
+                const playing = playback && playback.root.querySelector(playback.playingSelector);
                 if (playing && isCurrentServer(playing) && sameItemId(itemId, playing.dataset.id)) {
-                    const next = bar.querySelector('.nextTrackButton');
+                    const next = playback.root.querySelector(playback.nextSelector);
                     if (next && !next.disabled) {
                         next.click();
                         setTimeout(function () {
                             if (window.ApiClient === apiClient && sameItemId(userId, apiClient.getCurrentUserId())) {
-                                stopIfStillPlaying(bar, itemId);
+                                stopIfStillPlaying(playback, itemId);
                             }
                         }, 3000);
                     } else {
-                        stopIfStillPlaying(bar, itemId);
+                        stopIfStillPlaying(playback, itemId);
                     }
                 }
                 if (removeAfterHide) removeAfterHide();
@@ -312,10 +319,10 @@
         return button;
     }
 
-    function stopIfStillPlaying(bar, itemId) {
-        const playing = bar.querySelector('.nowPlayingBarUserDataButtons [data-itemtype="Audio"]');
+    function stopIfStillPlaying(playback, itemId) {
+        const playing = playback.root.querySelector(playback.playingSelector);
         if (!playing || !isCurrentServer(playing) || !sameItemId(itemId, playing.dataset.id)) return;
-        const stop = bar.querySelector('.stopButton');
+        const stop = playback.root.querySelector(playback.stopSelector);
         if (stop && !stop.disabled) {
             stop.click();
         } else if (window.Dashboard && typeof window.Dashboard.alert === 'function') {
@@ -336,6 +343,32 @@
             const target = item.querySelector('.cardOverlayButton-br') || item.querySelector('.listItem-content')
                 || item.querySelector('.cardBox') || item;
             target.appendChild(musicHideButton(() => item.dataset.id, () => item.remove()));
+        }
+
+        for (const page of document.querySelectorAll('#nowPlayingPage')) {
+            const target = page.querySelector('.nowPlayingInfoButtons');
+            if (!target) continue;
+            const playback = {
+                root: page,
+                playingSelector: '.nowPlayingPageUserDataButtons [data-itemtype="Audio"]',
+                nextSelector: '.btnNextTrack',
+                stopSelector: '.btnStop'
+            };
+            const playing = page.querySelector(playback.playingSelector);
+            let button = target.querySelector('.psHideMusic');
+            if (!button) {
+                button = musicHideButton(function () {
+                    const current = page.querySelector(playback.playingSelector);
+                    return current && isCurrentServer(current) && current.dataset.id;
+                }, null, () => playback);
+                button.classList.add('autoSize');
+                target.appendChild(button);
+            }
+            const canHide = playing && isCurrentServer(playing);
+            if (button.hidden === Boolean(canHide)) {
+                button.hidden = !canHide;
+                button.style.display = canHide ? '' : 'none';
+            }
         }
 
         const bar = document.querySelector('.nowPlayingBar');

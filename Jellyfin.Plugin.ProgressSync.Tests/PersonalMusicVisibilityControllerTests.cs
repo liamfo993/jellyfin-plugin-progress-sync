@@ -82,6 +82,23 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task HiddenSong_UsesAlbumArtworkOnlyWhileTheAlbumIsAccessible()
+    {
+        var album = _server.AddItem(new MusicAlbum { Id = Guid.NewGuid(), Name = "Album" });
+        var disc = _server.AddItem(new Folder { Id = Guid.NewGuid(), Name = "Disc", ParentId = album.Id });
+        var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song", ParentId = disc.Id });
+        _server.Library.Setup(manager => manager.GetItemById<BaseItem>(song.Id)).Returns(song);
+        var alice = As(_alice);
+        var rule = (await alice.Hide(song.Id, TestContext.Current.CancellationToken)).Value!;
+        Assert.Equal(album.Id, rule.ArtworkItemId);
+        Assert.Equal(album.Id, Assert.Single(alice.Get().Value!).ArtworkItemId);
+
+        _server.Hidden.Add((_alice.Id, album.Id));
+        Assert.Null(Assert.Single(alice.Get().Value!).ArtworkItemId);
+        Assert.Empty(As(_bob).Get().Value!);
+    }
+
+    [Fact]
     public async Task Unhide_WhenApplyingFails_PreservesTheRuleForRetry()
     {
         var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });

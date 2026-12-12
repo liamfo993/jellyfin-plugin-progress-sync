@@ -137,7 +137,7 @@ function setup(compactLayout, getJSON, timers = fakeTimers(), userId = null, aja
             }
             return [];
         },
-        getScaledImageUrl: () => ''
+        getScaledImageUrl: id => 'image/' + id
     };
     const dialogHelper = {
         createDialog(option) {
@@ -156,7 +156,7 @@ test('only the current user can view and unhide their hidden music', async () =>
     const calls = [];
     const { dialogElements } = setup(false, route => {
         if (route.endsWith('/RecentlyWatched/Users')) return [{ Id: 'alice', Name: 'Alice' }, { Id: 'bob', Name: 'Bob' }];
-        if (route.endsWith('/PersonalMusicVisibility')) return [{ Id: 'rule1', ItemName: 'Hidden song', ItemType: 'Audio' }];
+        if (route.endsWith('/PersonalMusicVisibility')) return [{ Id: 'rule1', ItemId: 'song1', ArtworkItemId: 'album1', ItemName: 'Hidden song', ItemType: 'Audio' }];
         return [];
     }, fakeTimers(), 'alice', async request => { calls.push(request); });
     await new Promise(resolve => setImmediate(resolve));
@@ -173,8 +173,14 @@ test('only the current user can view and unhide their hidden music', async () =>
     assert.ok(!bob.children[1].children[1].children.some(tab => tab.textContent.startsWith('Hidden music')));
     hiddenTab.listeners.click();
     const hiddenGrid = aliceContent.children[7];
-    assert.equal(hiddenGrid.children[0].children[0].textContent, 'Hidden song');
-    await hiddenGrid.children[0].children[2].listeners.click();
+    const [artwork, details] = hiddenGrid.children[0].children;
+    assert.equal(artwork.children[0].src, 'image/song1');
+    assert.equal(details.children[0].textContent, 'Hidden song');
+    artwork.children[0].listeners.error();
+    assert.equal(artwork.children[0].src, 'image/album1');
+    artwork.children[0].listeners.error();
+    assert.equal(artwork.children[0].textContent, 'music_note');
+    await details.children[2].listeners.click();
     assert.equal(calls[0].type, 'DELETE');
     assert.equal(calls[0].url, 'ProgressSync/PersonalMusicVisibility/rule1');
     assert.equal(hiddenGrid.children[0].textContent, 'No personally hidden songs or albums.');

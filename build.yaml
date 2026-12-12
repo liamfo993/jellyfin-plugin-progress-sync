@@ -18,4 +18,4 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Add personal song and album hiding, playback controls, and a Hidden music tab in Watch History.
+  Add a hide button to the full Now Playing page and artwork for hidden music in Watch History.

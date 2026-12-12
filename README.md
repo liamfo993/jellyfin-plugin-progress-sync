@@ -153,13 +153,15 @@ Current rules show posters and details and can be removed from the same tab.
 With File Transformation installed, Jellyfin Web adds a **Hide for me** button to music cards,
 song lists, and song and album details. The button beside the audio playback controls hides the
 current song and requests a skip; if it is still playing after a few seconds, playback is stopped.
+The same action is available on the full Now Playing page.
 Hiding an album also hides its songs. These personal rules apply
 only to the signed-in user and are enforced by the server across clients. Already loaded views and
 play queues may need refreshing.
 
 To undo a personal hide, enable the user-menu Watch History shortcut as described above, then open
 **Watch History**, expand your own user, and select **Hidden music**. Unhiding a personal rule
-does not override an administrator's visibility rule or other access restrictions. Use Jellyfin's
+does not override an administrator's visibility rule or other access restrictions. Hidden music
+shows available artwork, or a music icon when the image cannot be loaded. Use Jellyfin's
 existing heart button to favorite music; this does not change shuffle frequency.
 
 ### Watch history

@@ -8,6 +8,11 @@ const source = fs.readFileSync(path.join(__dirname, '../Jellyfin.Plugin.Progress
 
 function setup(ajax) {
     let playingId = 'song-a';
+    let pagePlayingId = null;
+    let pagePlayingType = 'Audio';
+    let pageButton;
+    let pageSkips = 0;
+    let pageStops = 0;
     let skips = 0;
     let stops = 0;
     const timers = [];
@@ -21,15 +26,30 @@ function setup(ajax) {
             return null;
         }
     };
+    const pageTarget = {
+        querySelector(selector) { return selector === '.psHideMusic' ? pageButton : null; },
+        appendChild(button) { pageButton = button; }
+    };
+    const page = {
+        querySelector(selector) {
+            if (selector === '.nowPlayingInfoButtons') return pageTarget;
+            if (selector.includes('data-itemtype')) return pagePlayingId && pagePlayingType === 'Audio'
+                ? { dataset: { id: pagePlayingId } } : null;
+            if (selector === '.btnNextTrack') return { click() { pageSkips++; } };
+            if (selector === '.btnStop') return { click() { pageStops++; } };
+            return null;
+        }
+    };
     const document = {
         body: {},
         addEventListener() {},
         getElementById() { return null; },
         querySelector(selector) { return selector === '.nowPlayingBar:not(.hide)' ? bar : null; },
-        querySelectorAll() { return []; },
+        querySelectorAll(selector) { return selector === '#nowPlayingPage' ? [page] : []; },
         createElement() {
             return {
-                children: [], listeners: {}, dataset: {},
+                children: [], listeners: {}, dataset: {}, style: {}, hidden: false,
+                classList: { add() {} },
                 setAttribute() {},
                 appendChild(child) { this.children.push(child); },
                 addEventListener(event, handler) { this.listeners[event] = handler; }
@@ -50,13 +70,54 @@ function setup(ajax) {
     return {
         button: window.testMusicHideButton(() => 'song-a'),
         addControls: window.testAddMusicControls,
+        get pageButton() { return pageButton; },
+        setPagePlaying(id, type = 'Audio') { pagePlayingId = id; pagePlayingType = type; },
         setPlaying(id) { playingId = id; },
         get skips() { return skips; },
         get stops() { return stops; },
+        get pageSkips() { return pageSkips; },
+        get pageStops() { return pageStops; },
         runTimers() { timers.splice(0).forEach(callback => callback()); },
         alerts
     };
 }
+
+test('full Now Playing page hides its current audio and skips its own player', async () => {
+    const requests = [];
+    const ui = setup(async request => { requests.push(request); });
+    ui.setPagePlaying('page-song');
+    ui.addControls({ querySelectorAll: () => [] });
+    assert.equal(ui.pageButton.hidden, false);
+    await click(ui.pageButton);
+    assert.equal(requests[0].url, 'ProgressSync/PersonalMusicVisibility/page-song');
+    assert.equal(ui.pageSkips, 1);
+    assert.equal(ui.skips, 0);
+    ui.runTimers();
+    assert.equal(ui.pageStops, 1);
+});
+
+test('full player button follows track changes and is hidden for video or stopped playback', async () => {
+    const requests = [];
+    const ui = setup(async request => { requests.push(request); });
+    const root = { querySelectorAll: () => [] };
+    ui.setPagePlaying('first');
+    ui.addControls(root);
+    const button = ui.pageButton;
+    ui.setPagePlaying('second');
+    await click(button);
+    assert.equal(requests[0].url, 'ProgressSync/PersonalMusicVisibility/second');
+    ui.setPagePlaying('movie', 'Movie');
+    ui.addControls(root);
+    assert.equal(button.hidden, true);
+    assert.equal(button.style.display, 'none');
+    ui.setPagePlaying('third');
+    ui.addControls(root);
+    assert.equal(ui.pageButton, button);
+    assert.equal(button.hidden, false);
+    ui.setPagePlaying(null);
+    ui.addControls(root);
+    assert.equal(button.hidden, true);
+});
 
 test('adds hide controls to music listings and removes the hidden item', async () => {
     const ui = setup(async () => {});

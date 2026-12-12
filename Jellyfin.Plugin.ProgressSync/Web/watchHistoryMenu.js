@@ -39,6 +39,8 @@ export default function openWatchHistory(apiClient, dialogHelper) {
         + '.ps-wh-card{min-width:0;overflow:hidden;border:1px solid rgba(255,255,255,.14);border-radius:9px;background:rgba(255,255,255,.04);color:inherit;text-decoration:none}'
         + '.ps-wh-poster{position:relative;display:grid;overflow:hidden;aspect-ratio:2/3;place-items:center;background:rgba(0,164,220,.12)}'
         + '.ps-wh-poster img{width:100%;height:100%;object-fit:cover}'
+        + '.ps-wh-music-art{aspect-ratio:1}'
+        + '.ps-wh-music-art .material-icons{font-size:3em}'
         + '.ps-wh-details{display:grid;gap:.45em;padding:.8em}'
         + '.ps-wh-title{display:-webkit-box;overflow:hidden;min-height:2.8em;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-weight:600;line-height:1.4}'
         + '.ps-wh-empty{grid-column:1/-1;padding:1em;border:1px dashed rgba(255,255,255,.16);border-radius:8px;color:var(--secondary-text-color,#aaa);text-align:center}'
@@ -300,7 +302,29 @@ export default function openWatchHistory(apiClient, dialogHelper) {
 
         for (const rule of rules) {
             const card = document.createElement('div');
-            card.className = 'ps-wh-card ps-wh-details';
+            card.className = 'ps-wh-card';
+            const artwork = document.createElement('div');
+            artwork.className = 'ps-wh-poster ps-wh-music-art';
+            const image = document.createElement('img');
+            image.alt = '';
+            image.loading = 'lazy';
+            image.decoding = 'async';
+            image.src = apiClient.getScaledImageUrl(rule.ItemId, { type: 'Primary', maxWidth: 360, quality: 90 });
+            image.addEventListener('error', function () {
+                if (rule.ArtworkItemId && image.dataset.fallback !== 'true') {
+                    image.dataset.fallback = 'true';
+                    image.src = apiClient.getScaledImageUrl(rule.ArtworkItemId, { type: 'Primary', maxWidth: 360, quality: 90 });
+                    return;
+                }
+                const icon = document.createElement('span');
+                icon.className = 'material-icons';
+                icon.setAttribute('aria-hidden', 'true');
+                icon.textContent = rule.ItemType === 'MusicAlbum' ? 'album' : 'music_note';
+                artwork.replaceChildren(icon);
+            });
+            artwork.appendChild(image);
+            const details = document.createElement('div');
+            details.className = 'ps-wh-details';
             const title = document.createElement('span');
             title.className = 'ps-wh-title';
             title.textContent = rule.ItemName;
@@ -325,7 +349,8 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                     console.warn('[ProgressSync]', 'could not unhide music', error);
                 }
             });
-            card.append(title, type, button, message);
+            details.append(title, type, button, message);
+            card.append(artwork, details);
             view.grid.appendChild(card);
         }
     }

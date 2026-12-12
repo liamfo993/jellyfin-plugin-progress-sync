@@ -109,7 +109,9 @@ caller's own personal rules; item names are snapshots from when the caller could
 The Web injection adds hide controls and requests a next-track action for a hidden current song.
 The user's Watch History menu lists personal hides and allows them to be removed; other overlapping
 visibility rules continue to apply. Favorites use Jellyfin's existing controls and do not change
-shuffle behavior.
+shuffle behavior. The full Now Playing page uses its own playback controls, including for remote
+players. For hidden songs, the personal rules response includes an album artwork id only when the
+caller can access the album. The menu falls back to a music icon if artwork cannot be loaded.
 
 Watch history, playback limits, notifications, media visibility, and progress sync are separate
 tabs in the plugin page navigation. The Progress sync tab groups one-time copies, continuous links,

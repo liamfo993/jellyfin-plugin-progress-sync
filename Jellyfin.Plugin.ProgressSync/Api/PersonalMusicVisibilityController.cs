@@ -54,7 +54,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
 
         return _store.Rules.Where(rule => rule.UserId == user.Id && rule.PersonalItemName is not null)
             .OrderBy(rule => rule.PersonalItemName, StringComparer.OrdinalIgnoreCase)
-            .Select(ToDto).ToList();
+            .Select(rule => ToDto(rule, user)).ToList();
     }
 
     /// <summary>Hides an accessible song or album for the caller.</summary>
@@ -75,7 +75,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         if (existing is not null)
         {
             await _service.ApplyAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-            return ToDto(existing);
+            return ToDto(existing, user);
         }
 
         var item = itemId == Guid.Empty ? null : _library.GetItemById<BaseItem>(itemId, user);
@@ -91,7 +91,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             PersonalItemType = item is Audio ? "Audio" : "MusicAlbum"
         });
         await _service.ApplyAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-        return ToDto(rule);
+        return ToDto(rule, user);
     }
 
     /// <summary>Unhides one of the caller's personal music rules.</summary>
@@ -138,7 +138,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         return user is null || user.HasPermission(PermissionKind.IsDisabled) ? null : user;
     }
 
-    private static MediaVisibilityRuleDto ToDto(MediaVisibilityRule rule)
+    private MediaVisibilityRuleDto ToDto(MediaVisibilityRule rule, User user)
     {
         return new MediaVisibilityRuleDto(
             rule.Id,
@@ -151,6 +151,38 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             null,
             null,
             null,
-            rule.CreatedUtc);
+            rule.CreatedUtc)
+        {
+            ArtworkItemId = GetAccessibleAlbumId(rule, user)
+        };
+    }
+
+    private Guid? GetAccessibleAlbumId(MediaVisibilityRule rule, User user)
+    {
+        if (rule.PersonalItemType != "Audio")
+        {
+            return null;
+        }
+
+        var item = _library.GetItemById<BaseItem>(rule.ItemId);
+        var parentId = item?.ParentId ?? Guid.Empty;
+        var visited = new HashSet<Guid>();
+        while (parentId != Guid.Empty && visited.Add(parentId))
+        {
+            var parent = _library.GetItemById<BaseItem>(parentId, user);
+            if (parent is null)
+            {
+                return null;
+            }
+
+            if (parent is MusicAlbum)
+            {
+                return parent.Id;
+            }
+
+            parentId = parent.ParentId;
+        }
+
+        return null;
     }
 }

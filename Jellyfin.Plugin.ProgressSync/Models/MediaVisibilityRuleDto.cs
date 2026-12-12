@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.ProgressSync.Models;
 
@@ -27,4 +28,9 @@ public sealed record MediaVisibilityRuleDto(
     int? VisibleFromDay,
     int? VisibleThroughMonth,
     int? VisibleThroughDay,
-    DateTime CreatedUtc);
+    DateTime CreatedUtc)
+{
+    /// <summary>Gets an accessible album whose artwork can be used for a personally hidden song.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ArtworkItemId { get; init; }
+}
