@@ -21,6 +21,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<MediaVisibilityService>();
         serviceCollection.AddSingleton<PersonalVisibilityAutomationService>();
         serviceCollection.AddSingleton<PushoverNotificationStore>();
+        serviceCollection.AddSingleton<SeerrMusicSettingsStore>();
         serviceCollection.AddSingleton<WatchHistoryMenuStore>();
         serviceCollection.AddSingleton<WatchHistoryVisibilityStore>();
         serviceCollection.AddSingleton<ProgressCopier>();
@@ -31,6 +32,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<MediaVisibilityService>());
         serviceCollection.AddSingleton<PushoverNotificationService>();
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<PushoverNotificationService>());
+        serviceCollection.AddHttpClient<SeerrMusicService>(client => client.Timeout = TimeSpan.FromSeconds(15));
         serviceCollection.AddHostedService<WebInjectionService>();
     }
 }

@@ -39,6 +39,9 @@ the original per-title progress controls.
 - **Pushover notifications**
   - Send selected movie/episode additions, deletions, watched events, and playback start/stop events.
   - Test the notification credentials from the Notifications tab.
+- **SeerrNG music requests**
+  - Search SeerrNG artists, albums, and tracks in Jellyfin Web and request albums through its configured Lidarr service.
+  - Keep the existing Jellyfin Enhanced Seerr integration for movie and TV requests; this integration adds a separate music section.
 
 Only playback progress is copied: resume position, watched state, play count, and last played date.
 Favorites, ratings, and audio/subtitle choices are left alone.
@@ -47,8 +50,8 @@ Favorites, ratings, and audio/subtitle choices are left alone.
 
 - Jellyfin 12.1 or newer
 - The [File Transformation](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation)
-  plugin for the sync and watch-status buttons on title pages and the optional user-menu shortcut.
-  Server-side sync and the plugin's Dashboard pages do not require it.
+  plugin for the sync and watch-status buttons on title pages, SeerrNG music search, and the optional
+  user-menu shortcut. Server-side sync and the plugin's Dashboard pages do not require it.
 
 ## Installation
 
@@ -80,6 +83,19 @@ The **Watch history visibility** section lets admins choose which other users ea
 in Watch History and the title-page **Watch status** dialog. Until custom rules are saved, all
 enabled users can see one another; each user can always see their own history.
 Admins can also open the Progress Sync plugin page from the Plugins menu.
+
+### SeerrNG music requests
+
+Open the **Seerr music** tab in the plugin settings and enter the SeerrNG base URL and an API key
+with **Manage Users** and **Manage Requests** permissions. The key stays on the Jellyfin server.
+Configure a default Lidarr music service in SeerrNG, and link each Jellyfin user's account there;
+requests are attributed to the linked SeerrNG user and use its permissions and approval rules.
+
+Search Jellyfin Web as usual. SeerrNG artist, album, and track matches appear in their own
+**SeerrNG Music** section alongside Jellyfin's and Jellyfin Enhanced's results. Albums can be
+requested directly; a track requests its album because Lidarr acquires music at album level.
+Artist results expand to their albums. This requires SeerrNG's music API; regular Seerr does not
+support music/Lidarr requests.
 
 ### Watch History ratings
 
@@ -259,6 +275,7 @@ Requires the .NET 10 SDK and Node.js for the page tests.
 dotnet build -c Release
 dotnet test -c Release
 node --test Jellyfin.Plugin.ProgressSync.Tests/ProgressSyncPage.test.cjs
+node --test Jellyfin.Plugin.ProgressSync.Tests/SeerrMusicSearch.test.cjs
 ```
 
 Releases are packaged by the release workflow (see [docs/RELEASING.md](docs/RELEASING.md)).

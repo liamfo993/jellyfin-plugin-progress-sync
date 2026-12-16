@@ -34,6 +34,8 @@
     <EmbeddedResource Include="Web\watchHistoryMenu.js" />
     <None Remove="Web\watchHistoryRatings.js" />
     <EmbeddedResource Include="Web\watchHistoryRatings.js" />
+    <None Remove="Web\seerrMusicSearch.js" />
+    <EmbeddedResource Include="Web\seerrMusicSearch.js" />
     <None Remove="Pages\WatchHistory.html" />
     <EmbeddedResource Include="Pages\WatchHistory.html" />
     <None Remove="Pages\WatchHistory.js" />
@@ -58,6 +60,10 @@
     <EmbeddedResource Include="Pages\PersonalVisibilityAutomation.html" />
     <None Remove="Pages\PersonalVisibilityAutomation.js" />
     <EmbeddedResource Include="Pages\PersonalVisibilityAutomation.js" />
+    <None Remove="Pages\SeerrMusic.html" />
+    <EmbeddedResource Include="Pages\SeerrMusic.html" />
+    <None Remove="Pages\SeerrMusic.js" />
+    <EmbeddedResource Include="Pages\SeerrMusic.js" />
     <None Remove="Pages\ProgressSync.js" />
     <EmbeddedResource Include="Pages\ProgressSync.js" />
   </ItemGroup>

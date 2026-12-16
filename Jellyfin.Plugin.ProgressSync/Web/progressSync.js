@@ -71,11 +71,13 @@
         + '</div>';
 
     document.addEventListener('viewshow', onViewShow);
+    queueMicrotask(initializeSeerrMusicSearch);
 
     let watchHistoryMenuEnabled = null;
     let watchHistoryMenuUserId = null;
     let watchHistoryMenuRequest = null;
     let watchHistoryDialogModule = null;
+    let seerrMusicSearchModule = null;
 
     function removeWatchHistoryMenuLink() {
         document.getElementById('progressSyncWatchHistoryMenuLink')?.remove();
@@ -191,6 +193,23 @@
         module.default(apiClient, dialogHelper);
     }
 
+    function initializeSeerrMusicSearch() {
+        const apiClient = window.ApiClient;
+        if (!apiClient || typeof apiClient.getUrl !== 'function') {
+            return;
+        }
+
+        if (!seerrMusicSearchModule) {
+            seerrMusicSearchModule = import(apiClient.getUrl('ProgressSync/SeerrMusicSearchScript'));
+        }
+        seerrMusicSearchModule
+            .then(module => module.default())
+            .catch(error => {
+                seerrMusicSearchModule = null;
+                console.warn(LOG, 'could not load SeerrNG music search', error);
+            });
+    }
+
     let musicControlsPending = false;
     const musicControlRoots = new Set();
     const menuObserver = new MutationObserver(function (mutations) {
@@ -235,6 +254,7 @@
 
     function onViewShow(e) {
         const view = e.target;
+        initializeSeerrMusicSearch();
         if (!(view instanceof HTMLElement)) {
             return;
         }
