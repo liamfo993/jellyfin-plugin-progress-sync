@@ -10,7 +10,8 @@ function getTabs() {
         { href: configurationPageUrl('ProgressSync'), name: 'Progress sync' },
         { href: configurationPageUrl('MediaVisibility'), name: 'Media visibility' },
         { href: configurationPageUrl('Ratings'), name: 'Ratings' },
-        { href: configurationPageUrl('PersonalVisibilityAutomation'), name: 'Hide automation' }
+        { href: configurationPageUrl('PersonalVisibilityAutomation'), name: 'Hide automation' },
+        { href: configurationPageUrl('SeerrMusic'), name: 'Seerr music' }
     ];
 }
 

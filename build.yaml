@@ -18,4 +18,4 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Replace Unhide all with checkboxes and an Unhide selected button in your hidden music and hidden movies and series tabs.
+  Add SeerrNG music search and album requests through Lidarr.

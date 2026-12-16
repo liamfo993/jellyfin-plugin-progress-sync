@@ -107,6 +107,16 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             },
             new PluginPageInfo
             {
+                Name = "SeerrMusic",
+                EmbeddedResourcePath = GetType().Namespace + ".Pages.SeerrMusic.html"
+            },
+            new PluginPageInfo
+            {
+                Name = "SeerrMusic.js",
+                EmbeddedResourcePath = GetType().Namespace + ".Pages.SeerrMusic.js"
+            },
+            new PluginPageInfo
+            {
                 Name = "ProgressSync.js",
                 EmbeddedResourcePath = GetType().Namespace + ".Pages.ProgressSync.js"
             },

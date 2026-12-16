@@ -207,13 +207,13 @@ test('loads the correct endpoint and sends a confirmed deletion only once', asyn
     assert.match(elements.get('#psHideReviewStatus').textContent, /permanently deleted.*No items/);
 });
 
-test('all admin pages include the same hide automation tab at the correct index', () => {
-    for (const [index, name] of ['WatchHistory', 'PlaybackLimits', 'Notifications', 'ProgressSync', 'MediaVisibility', 'Ratings', 'PersonalVisibilityAutomation'].entries()) {
+test('all admin pages include the same tabs at the correct index', () => {
+    for (const [index, name] of ['WatchHistory', 'PlaybackLimits', 'Notifications', 'ProgressSync', 'MediaVisibility', 'Ratings', 'PersonalVisibilityAutomation', 'SeerrMusic'].entries()) {
         const code = fs.readFileSync(path.join(pages, name + '.js'), 'utf8');
         const context = {};
         vm.runInNewContext(code.replace('export default function (view)', 'globalThis.init = function (view)'), context);
         const tabs = context.getTabs();
-        assert.equal(tabs.length, 7, name);
+        assert.equal(tabs.length, 8, name);
         assert.equal(tabs[index].href, 'configurationpage?name=' + name);
         assert.match(code, new RegExp("setTabs\\('WatchHistory', " + index + ', getTabs\\)'));
     }

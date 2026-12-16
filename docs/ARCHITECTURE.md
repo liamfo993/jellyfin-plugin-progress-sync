@@ -75,6 +75,10 @@ Transformation plugin:
 
 `progressSync.js` listens for jellyfin-web's `viewshow` event on `#itemDetailPage`. It adds the sync
 button and, on movie and episode pages, the watch-status button next to the other actions.
+It also loads `seerrMusicSearch.js`, which adds a separate music-results section to Jellyfin's
+`#searchPage` when SeerrNG is configured. The section only requests albums through SeerrNG, uses the
+authenticated Jellyfin user's linked SeerrNG account for attribution, and deliberately avoids
+Jellyfin Enhanced's Seerr section classes and movie/TV result path.
 `WatchHistory.html` and `WatchHistory.js` provide a dashboard registered in the main menu, with
 per-user expandable histories. Expanding a user loads up to 25 accessible completed movies and
 episodes plus up to 25 partially watched movies and episodes. User and item names are inserted as
@@ -93,6 +97,13 @@ and playback starts/stops. It sends enabled events to the Pushover messages API 
 stored in the plugin configuration directory. The Notifications tab never reads credentials back
 to the browser; it reports only whether both are configured. Users can save event preferences,
 replace or clear credentials, and send a test message.
+
+`SeerrMusicSettingsStore` stores the SeerrNG base URL and API key in the plugin configuration
+directory. The Seerr music settings tab never returns the saved key to the browser. Search and
+artist lookups are proxied through authenticated plugin routes; album requests resolve the current
+Jellyfin user's linked SeerrNG account and submit the request on its behalf. SeerrNG handles
+approval and Lidarr delivery, so Lidarr credentials remain configured in SeerrNG. Regular Seerr
+does not provide this music API.
 
 `MediaVisibilityService` applies per-user and global rules by adding rule-specific item tags and
 adding those tags to the targeted users' Jellyfin blocked-tag policies. It tags the selected item
@@ -165,5 +176,13 @@ Progress sync tab and verify that both users can access the selected item before
 | `GET /Admin/Pushover` | admin | Pushover event preferences and configured-credential status |
 | `POST /Admin/Pushover` | admin | Save Pushover event preferences and optionally replace or clear credentials |
 | `POST /Admin/Pushover/Test` | admin | Send a test Pushover message |
+| `GET /Admin/SeerrMusic` | admin | SeerrNG URL and configured-credential status |
+| `POST /Admin/SeerrMusic` | admin | Save or clear the SeerrNG URL and API key |
+| `POST /Admin/SeerrMusic/Test` | admin | Verify the SeerrNG API key |
+| `GET /SeerrMusic/Status` | user | Whether SeerrNG music search is configured |
+| `GET /SeerrMusic/Search?query=...` | user | Search SeerrNG music catalogs for artists, albums, and tracks |
+| `GET /SeerrMusic/Artist/{musicBrainzId}` | user | List an artist's releases |
+| `POST /SeerrMusic/Request` | user | Request an album as the user's linked SeerrNG account |
+| `GET /SeerrMusicSearchScript` | anonymous | The music search module |
 
 Requests without a user (such as API keys) get 403 on user routes.

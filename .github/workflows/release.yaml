@@ -48,8 +48,8 @@ jobs:
       - name: Run tests
         run: dotnet test -c Release
 
-      - name: Test Progress Sync page
-        run: node --test Jellyfin.Plugin.ProgressSync.Tests/ProgressSyncPage.test.cjs
+      - name: Test Progress Sync page and SeerrNG music search
+        run: node --test Jellyfin.Plugin.ProgressSync.Tests/ProgressSyncPage.test.cjs Jellyfin.Plugin.ProgressSync.Tests/SeerrMusicSearch.test.cjs
 
       - name: Test Watch History menu
         run: node --test Jellyfin.Plugin.ProgressSync.Tests/WatchHistoryMenu.test.cjs
