@@ -9,6 +9,14 @@
         "imageUrl": "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-sync/main/logo.png",
         "versions": [
             {
+                "version": "1.0.53.0",
+                "changelog": "Add SeerrNG music search and album requests through Lidarr.",
+                "targetAbi": "12.1.0.0",
+                "sourceUrl": "https://github.com/liamfo993/jellyfin-plugin-progress-sync/releases/download/v1.0.53.0/progress-sync_1.0.53.0.zip",
+                "checksum": "3e2be53f0358d3dd27e80c87d2585615",
+                "timestamp": "2026-12-16T22:15:38Z"
+            },
+            {
                 "version": "1.0.52.0",
                 "changelog": "Replace Unhide all with checkboxes and an Unhide selected button in your hidden music and hidden movies and series tabs.",
                 "targetAbi": "12.1.0.0",
