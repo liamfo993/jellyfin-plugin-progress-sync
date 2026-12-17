@@ -33,7 +33,7 @@ public sealed class SeerrMusicService
     public async Task<JsonElement> TestConnectionAsync(CancellationToken cancellationToken)
     {
         HttpRequestException? lastError = null;
-        foreach (var endpoint in new[] { "user?page=1&take=1", "settings/main", "auth/me" })
+        foreach (var endpoint in new[] { "user", "settings/main", "auth/me" })
         {
             try
             {
@@ -47,7 +47,9 @@ public sealed class SeerrMusicService
             catch (HttpRequestException ex) when (
                 ex.StatusCode is HttpStatusCode.Unauthorized
                     or HttpStatusCode.Forbidden
-                    or HttpStatusCode.NotFound)
+                    or HttpStatusCode.BadRequest
+                    or HttpStatusCode.NotFound
+                    or HttpStatusCode.MethodNotAllowed)
             {
                 lastError = ex;
             }

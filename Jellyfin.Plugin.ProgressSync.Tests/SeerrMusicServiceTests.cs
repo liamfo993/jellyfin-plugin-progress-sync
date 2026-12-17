@@ -24,7 +24,7 @@ public sealed class SeerrMusicServiceTests
             using var client = new HttpClient(new StubHandler((request, _) =>
             {
                 Assert.Equal(HttpMethod.Get, request.Method);
-                Assert.Equal("https://seerr.example/api/v1/user?page=1&take=1", request.RequestUri!.AbsoluteUri);
+                Assert.Equal("https://seerr.example/api/v1/user", request.RequestUri!.AbsoluteUri);
                 Assert.Equal("test-api-key", request.Headers.GetValues("X-Api-Key").Single());
                 return Task.FromResult(JsonResponse("{\"page\":1,\"totalResults\":1,\"results\":[]}"));
             }));
@@ -33,6 +33,39 @@ public sealed class SeerrMusicServiceTests
             var result = await service.TestConnectionAsync(CancellationToken.None);
 
             Assert.Equal(1, result.GetProperty("page").GetInt32());
+        }
+        finally
+        {
+            DeleteSettings(path);
+        }
+    }
+
+    [Fact]
+    public async Task TestConnectionAsync_FallsBackWhenUserEndpointIsUnsupported()
+    {
+        var path = TempSettingsPath();
+        try
+        {
+            var settings = CreateSettings(path);
+            var calls = 0;
+            using var client = new HttpClient(new StubHandler((request, _) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    Assert.Equal("https://seerr.example/api/v1/user", request.RequestUri!.AbsoluteUri);
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+                }
+
+                Assert.Equal("https://seerr.example/api/v1/settings/main", request.RequestUri!.AbsoluteUri);
+                return Task.FromResult(JsonResponse("{\"applicationTitle\":\"Seerr\"}"));
+            }));
+            var service = new SeerrMusicService(client, settings);
+
+            var result = await service.TestConnectionAsync(CancellationToken.None);
+
+            Assert.Equal("Seerr", result.GetProperty("applicationTitle").GetString());
+            Assert.Equal(2, calls);
         }
         finally
         {
