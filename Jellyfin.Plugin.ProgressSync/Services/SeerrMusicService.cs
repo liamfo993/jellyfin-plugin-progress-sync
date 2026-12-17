@@ -146,16 +146,26 @@ public sealed class SeerrMusicService
         {
             if (!response.IsSuccessStatusCode)
             {
-            if (path.StartsWith("user/jellyfin/", StringComparison.Ordinal)
-                && response.StatusCode == HttpStatusCode.NotFound)
-            {
-                throw new SeerrMusicUserNotLinkedException();
-            }
+                if (path.StartsWith("user/jellyfin/", StringComparison.Ordinal)
+                    && response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    throw new SeerrMusicUserNotLinkedException();
+                }
 
-            throw new HttpRequestException(
-                $"SeerrNG returned HTTP {(int)response.StatusCode} ({response.StatusCode}).",
-                null,
-                response.StatusCode);
+                var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                detail = detail?.Trim();
+                if (detail is { Length: > 300 })
+                {
+                    detail = detail[..300];
+                }
+
+                var message = $"SeerrNG returned HTTP {(int)response.StatusCode} ({response.StatusCode}).";
+                if (!string.IsNullOrEmpty(detail))
+                {
+                    message += " " + detail;
+                }
+
+                throw new HttpRequestException(message, null, response.StatusCode);
             }
 
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);

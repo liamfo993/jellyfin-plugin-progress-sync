@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using Jellyfin.Plugin.ProgressSync.Services;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
@@ -32,7 +33,12 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<MediaVisibilityService>());
         serviceCollection.AddSingleton<PushoverNotificationService>();
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<PushoverNotificationService>());
-        serviceCollection.AddHttpClient<SeerrMusicService>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        serviceCollection.AddHttpClient<SeerrMusicService>(client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                UseProxy = false,
+                AllowAutoRedirect = true
+            });
         serviceCollection.AddHostedService<WebInjectionService>();
     }
 }

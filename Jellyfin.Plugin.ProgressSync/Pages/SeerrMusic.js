@@ -16,7 +16,21 @@ function getTabs() {
 }
 
 function errorText(error) {
-    return error && typeof error.status === 'number' ? 'HTTP ' + error.status : 'network error';
+    if (!error) {
+        return 'network error';
+    }
+
+    const status = typeof error.status === 'number'
+        ? 'HTTP ' + error.status
+        : 'network error';
+    const body = error.responseText || error.responseJSON && (
+        typeof error.responseJSON === 'string'
+            ? error.responseJSON
+            : error.responseJSON.Message || error.responseJSON.message
+    );
+    return body
+        ? status + ': ' + String(body).trim()
+        : status;
 }
 
 function parseServerUrl(value) {
