@@ -11,4 +11,8 @@ test('SeerrNG search adds a separate music section without claiming Jellyfin Enh
     assert.match(source, /ProgressSync\/SeerrMusic\/Search/);
     assert.match(source, /ProgressSync\/SeerrMusic\/Request/);
     assert.match(source, /ProgressSync\/SeerrMusic\/Artist/);
+    assert.match(source, /ProgressSync\/SeerrMusic\/Album/);
+    assert.match(source, /coverartarchive\.org\/release-group/);
+    assert.match(source, /View tracks/);
+    assert.match(source, /Request album/);
 });

@@ -100,6 +100,39 @@ public sealed class SeerrMusicServiceTests
     }
 
     [Fact]
+    public async Task GetAlbumAsync_TriesSupportedAlbumEndpoints()
+    {
+        var path = TempSettingsPath();
+        try
+        {
+            var settings = CreateSettings(path);
+            var calls = 0;
+            using var client = new HttpClient(new StubHandler((request, _) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    Assert.Equal("https://seerr.example/api/v1/music/album/album-id", request.RequestUri!.AbsoluteUri);
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                }
+
+                Assert.Equal("https://seerr.example/api/v1/music/release/album-id", request.RequestUri!.AbsoluteUri);
+                return Task.FromResult(JsonResponse("{\"title\":\"Album\",\"tracks\":[{\"title\":\"Song\"}]}"));
+            }));
+            var service = new SeerrMusicService(client, settings);
+
+            var result = await service.GetAlbumAsync("album-id", CancellationToken.None);
+
+            Assert.Equal("Album", result.GetProperty("title").GetString());
+            Assert.Equal(2, calls);
+        }
+        finally
+        {
+            DeleteSettings(path);
+        }
+    }
+
+    [Fact]
     public async Task RequestAlbumAsync_MapsCallerAndUsesManagerRequestAsThatSeerrUser()
     {
         var path = TempSettingsPath();
