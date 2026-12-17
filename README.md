@@ -95,9 +95,11 @@ requests are attributed to the linked SeerrNG user and use its permissions and a
 
 Search Jellyfin Web as usual. SeerrNG artist, album, and track matches appear in their own
 **SeerrNG Music** section alongside Jellyfin's and Jellyfin Enhanced's results. Albums can be
-requested directly; a track requests its album because Lidarr acquires music at album level.
-Artist results expand to their albums. This requires SeerrNG's music API; regular Seerr does not
-support music/Lidarr requests.
+requested directly and include Cover Art Archive artwork where a MusicBrainz release-group ID is
+available. Album results can open an in-place track list. Track search results remain searchable
+and can request their album. Lidarr acquires music at album level, so SeerrNG does not expose an
+individual-track download request. Artist results expand to their albums. This requires SeerrNG's
+music API; regular Seerr does not support music/Lidarr requests.
 
 ### Watch History ratings
 

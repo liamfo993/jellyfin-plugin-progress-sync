@@ -80,6 +80,40 @@ public sealed class SeerrMusicService
         return GetJsonAsync($"artist/{Uri.EscapeDataString(musicBrainzId)}", cancellationToken);
     }
 
+    /// <summary>Gets album details, including tracks when the SeerrNG API exposes them.</summary>
+    /// <param name="musicBrainzId">The MusicBrainz release-group ID.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The album detail response.</returns>
+    public async Task<JsonElement> GetAlbumAsync(string musicBrainzId, CancellationToken cancellationToken)
+    {
+        HttpRequestException? lastError = null;
+        foreach (var endpoint in new[]
+        {
+            $"music/album/{Uri.EscapeDataString(musicBrainzId)}",
+            $"music/release/{Uri.EscapeDataString(musicBrainzId)}",
+            $"music/release-group/{Uri.EscapeDataString(musicBrainzId)}",
+            $"album/{Uri.EscapeDataString(musicBrainzId)}"
+        })
+        {
+            try
+            {
+                return await GetJsonAsync(endpoint, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex) when (
+                ex.StatusCode is HttpStatusCode.BadRequest
+                    or HttpStatusCode.NotFound
+                    or HttpStatusCode.MethodNotAllowed)
+            {
+                lastError = ex;
+            }
+        }
+
+        throw lastError ?? new HttpRequestException(
+            "SeerrNG did not return a supported album endpoint.",
+            null,
+            HttpStatusCode.NotFound);
+    }
+
     /// <summary>Requests an album as the SeerrNG account linked to a Jellyfin user.</summary>
     /// <param name="musicBrainzId">The MusicBrainz release-group ID.</param>
     /// <param name="jellyfinUserId">The authenticated Jellyfin user ID.</param>

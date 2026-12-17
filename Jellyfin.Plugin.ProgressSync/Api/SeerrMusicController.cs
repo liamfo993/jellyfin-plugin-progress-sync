@@ -29,13 +29,23 @@ public sealed class SeerrMusicController : ControllerBase
         ["mbid", "name", "area", "disambiguation"];
 
     private static readonly string[] AlbumSearchFields =
-        ["mbid", "id", "title", "name", "artistName", "artist-credit", "artistCredit"];
+        ["mbid", "id", "title", "name", "artistName", "artist-credit", "artistCredit",
+         "coverUrl", "coverArtUrl", "artworkUrl", "image", "thumb", "tracks"];
 
     private static readonly string[] TrackSearchFields =
-        ["title", "name", "artistName", "artist-credit", "artistCredit", "albumName", "albumTitle", "albumMbid", "albumId"];
+        ["title", "name", "artistName", "artist-credit", "artistCredit", "albumName", "albumTitle",
+         "albumMbid", "albumId", "coverUrl", "coverArtUrl", "artworkUrl", "image", "thumb"];
 
     private static readonly string[] ArtistReleaseFields =
         ["id", "mbid", "title", "name", "artist-credit", "artistCredit"];
+
+    private static readonly string[] AlbumDetailFields =
+        ["id", "mbid", "title", "name", "artistName", "artist-credit", "artistCredit",
+         "coverUrl", "coverArtUrl", "artworkUrl", "image", "thumb"];
+
+    private static readonly string[] AlbumTrackFields =
+        ["id", "mbid", "recordingMbid", "title", "name", "duration", "position", "number",
+         "artistName", "artist-credit", "artistCredit", "albumName", "albumTitle"];
 
     private readonly IUserManager _users;
     private readonly SeerrMusicSettingsStore _settings;
@@ -152,6 +162,50 @@ public sealed class SeerrMusicController : ControllerBase
         }
     }
 
+    /// <summary>Gets album details and track metadata for an album result.</summary>
+    /// <param name="musicBrainzId">The MusicBrainz release-group ID.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The projected album and track data.</returns>
+    [HttpGet("Album/{musicBrainzId}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status502BadGateway)]
+    public async Task<ActionResult<JsonElement>> GetAlbum(string musicBrainzId, CancellationToken cancellationToken)
+    {
+        if (CurrentUser() is null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (!Guid.TryParse(musicBrainzId, out var parsedId) || parsedId == Guid.Empty)
+        {
+            return BadRequest("The album MusicBrainz ID is invalid.");
+        }
+
+        try
+        {
+            var result = await _seerr.GetAlbumAsync(parsedId.ToString("D"), cancellationToken).ConfigureAwait(false);
+            var album = ProjectObject(result, AlbumDetailFields);
+            var tracks = result.ValueKind == JsonValueKind.Object
+                && result.TryGetProperty("tracks", out var trackCollection)
+                && trackCollection.ValueKind == JsonValueKind.Array
+                    ? ProjectArray(trackCollection, AlbumTrackFields)
+                    : [];
+
+            return Ok(new { album, tracks });
+        }
+        catch (HttpRequestException ex)
+        {
+            return UpstreamError(ex, "album lookup");
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Progress Sync: SeerrNG returned invalid JSON for album {MusicBrainzId}", musicBrainzId);
+            return StatusCode(StatusCodes.Status502BadGateway, "SeerrNG returned an invalid album response.");
+        }
+    }
+
     /// <summary>Requests the album as the SeerrNG user linked to the current Jellyfin user.</summary>
     /// <param name="request">The MusicBrainz release-group ID.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -234,6 +288,53 @@ public sealed class SeerrMusicController : ControllerBase
             }
 
             var projected = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var field in allowedFields)
+            {
+                if (item.TryGetProperty(field, out var value))
+                {
+                    projected.Add(field, value.Clone());
+                }
+            }
+
+            projectedItems.Add(projected);
+        }
+
+        return projectedItems;
+    }
+
+    private static Dictionary<string, JsonElement> ProjectObject(
+        JsonElement source,
+        IReadOnlyList<string> allowedFields)
+    {
+        var projected = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (source.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var field in allowedFields)
+            {
+                if (source.TryGetProperty(field, out var value))
+                {
+                    projected.Add(field, value.Clone());
+                }
+            }
+        }
+
+        return projected;
+    }
+
+    private static List<Dictionary<string, JsonElement>> ProjectArray(
+        JsonElement collection,
+        IReadOnlyList<string> allowedFields)
+    {
+        var projectedItems = new List<Dictionary<string, JsonElement>>();
+        foreach (var item in collection.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var projected = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+
             foreach (var field in allowedFields)
             {
                 if (item.TryGetProperty(field, out var value))

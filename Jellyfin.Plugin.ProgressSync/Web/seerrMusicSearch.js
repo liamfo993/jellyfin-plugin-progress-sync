@@ -38,12 +38,16 @@ function addStyles() {
         + '.psSeerrMusicGroup{margin:1em 0}'
         + '.psSeerrMusicGroupTitle{margin:.5em 0;font-size:1.05em}'
         + '.psSeerrMusicResult{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.7em 0;border-top:1px solid rgba(255,255,255,.08)}'
+        + '.psSeerrMusicMain{display:flex;align-items:center;gap:.8em;min-width:0}'
+        + '.psSeerrMusicArtwork{width:64px;height:64px;flex:0 0 64px;border-radius:6px;object-fit:cover;background:rgba(255,255,255,.08)}'
         + '.psSeerrMusicText{min-width:0}'
         + '.psSeerrMusicName{font-weight:600;overflow-wrap:anywhere}'
         + '.psSeerrMusicDescription{margin-top:.2em;color:var(--secondary-text-color,#aaa);font-size:.9em}'
         + '.psSeerrMusicArtistAlbums{padding-left:1em}'
+        + '.psSeerrMusicAlbumTracks{margin:.15em 0 .75em 1em}'
+        + '.psSeerrMusicTrack{display:flex;align-items:center;justify-content:space-between;gap:.8em;padding:.45em 0;border-top:1px solid rgba(255,255,255,.06)}'
         + '.psSeerrMusicButton{flex:0 0 auto}'
-        + '@media(max-width:600px){.psSeerrMusicResult{align-items:flex-start;flex-direction:column}}';
+        + '@media(max-width:600px){.psSeerrMusicResult{align-items:flex-start;flex-direction:column}.psSeerrMusicArtwork{width:56px;height:56px;flex-basis:56px}}';
     document.head.appendChild(style);
 }
 
@@ -274,20 +278,60 @@ function renderArtist(container, artist) {
 function renderAlbum(container, album) {
     const title = album.title || album.name || 'Unknown album';
     const artist = album.artistName || artistCredit(album) || '';
-    const row = makeResultRow(title, artist);
     const albumId = getString(album, ['mbid', 'id']);
+    const artworkUrl = getArtworkUrl(album, albumId);
+    const row = makeResultRow(title, artist, artworkUrl);
+    const details = document.createElement('div');
+    details.className = 'psSeerrMusicAlbumTracks';
+    details.hidden = true;
+
     if (albumId) {
         row.appendChild(makeRequestButton(albumId, title));
+        const viewButton = makeButton('View tracks', 'Show tracks and album details');
+        viewButton.addEventListener('click', async function () {
+            if (!details.hidden) {
+                details.hidden = true;
+                viewButton.textContent = 'View tracks';
+                return;
+            }
+            details.hidden = false;
+            viewButton.textContent = 'Hide tracks';
+            if (details.dataset.loaded === 'true') {
+                return;
+            }
+            details.dataset.loaded = 'loading';
+            details.textContent = 'Loading tracks…';
+            try {
+                const apiClient = window.ApiClient;
+                const response = await apiClient.getJSON(apiClient.getUrl(
+                    'ProgressSync/SeerrMusic/Album/' + encodeURIComponent(albumId)
+                ));
+                const tracks = Array.isArray(response.tracks) ? response.tracks : [];
+                const embeddedTracks = Array.isArray(album.tracks) ? album.tracks : [];
+                renderAlbumTracks(details, tracks.length ? tracks : embeddedTracks, artworkUrl);
+                details.dataset.loaded = 'true';
+            } catch (error) {
+                const embeddedTracks = Array.isArray(album.tracks) ? album.tracks : [];
+                if (embeddedTracks.length) {
+                    renderAlbumTracks(details, embeddedTracks, artworkUrl);
+                    details.dataset.loaded = 'true';
+                } else {
+                    details.textContent = 'No track list was returned by SeerrNG. You can still request the album.';
+                }
+            }
+        });
+        row.appendChild(viewButton);
     }
     container.appendChild(row);
+    container.appendChild(details);
 }
 
 function renderTrack(container, track) {
     const title = track.title || track.name || 'Unknown track';
     const albumTitle = track.albumName || track.albumTitle || 'its album';
     const details = [track.artistName || artistCredit(track), albumTitle].filter(Boolean).join(' · ');
-    const row = makeResultRow(title, details);
     const albumId = getString(track, ['albumMbid', 'albumId']);
+    const row = makeResultRow(title, details, getArtworkUrl(track, albumId));
     if (albumId) {
         row.appendChild(makeRequestButton(albumId, albumTitle, 'Request album'));
     } else {
@@ -296,9 +340,23 @@ function renderTrack(container, track) {
     container.appendChild(row);
 }
 
-function makeResultRow(title, description) {
+function makeResultRow(title, description, artworkUrl) {
     const row = document.createElement('div');
     row.className = 'psSeerrMusicResult';
+    const main = document.createElement('div');
+    main.className = 'psSeerrMusicMain';
+    if (artworkUrl) {
+        const artwork = document.createElement('img');
+        artwork.className = 'psSeerrMusicArtwork';
+        artwork.alt = '';
+        artwork.loading = 'lazy';
+        artwork.decoding = 'async';
+        artwork.src = artworkUrl;
+        artwork.addEventListener('error', function () {
+            artwork.remove();
+        });
+        main.appendChild(artwork);
+    }
     const text = document.createElement('div');
     text.className = 'psSeerrMusicText';
     const name = document.createElement('div');
@@ -311,8 +369,37 @@ function makeResultRow(title, description) {
         detail.textContent = description;
         text.appendChild(detail);
     }
-    row.appendChild(text);
+    main.appendChild(text);
+    row.appendChild(main);
     return row;
+}
+
+function renderAlbumTracks(container, tracks, artworkUrl) {
+    container.replaceChildren();
+    if (!tracks.length) {
+        container.textContent = 'No tracks were returned for this album.';
+        return;
+    }
+
+    tracks.forEach(function (track, index) {
+        const trackRow = document.createElement('div');
+        trackRow.className = 'psSeerrMusicTrack';
+        const title = track.title || track.name || 'Track ' + (index + 1);
+        const position = track.position || track.number;
+        const label = position ? position + '. ' + title : title;
+        const text = document.createElement('span');
+        text.textContent = label;
+        trackRow.appendChild(text);
+        container.appendChild(trackRow);
+    });
+}
+
+function getArtworkUrl(item, mbid) {
+    const explicit = getString(item, ['coverUrl', 'coverArtUrl', 'artworkUrl', 'image', 'thumb']);
+    if (explicit) {
+        return explicit;
+    }
+    return mbid ? 'https://coverartarchive.org/release-group/' + encodeURIComponent(mbid) + '/front-250' : '';
 }
 
 function makeRequestButton(albumId, albumName, label = 'Request album') {
