@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -46,7 +47,7 @@ public sealed class SeerrMusicAdminController : ControllerBase
     public ActionResult<SeerrMusicSettingsResponse> Get()
     {
         var settings = _settings.Current;
-        return new SeerrMusicSettingsResponse(settings.IsConfigured, settings.ServerUrl);
+        return new SeerrMusicSettingsResponse(settings.IsConfigured, settings.ServerUrl, settings.Enabled);
     }
 
     /// <summary>Saves the SeerrNG URL and API key.</summary>
@@ -96,7 +97,29 @@ public sealed class SeerrMusicAdminController : ControllerBase
         catch (HttpRequestException ex)
         {
             _logger.LogWarning(ex, "Progress Sync: SeerrNG connection test failed");
+            if (ex.StatusCode == HttpStatusCode.Unauthorized
+                || ex.StatusCode == HttpStatusCode.Forbidden)
+            {
+                return StatusCode(StatusCodes.Status401Unauthorized, "SeerrNG rejected the API key.");
+            }
+
+            if (ex.StatusCode is not null)
+            {
+                return StatusCode(
+                    StatusCodes.Status502BadGateway,
+                    $"SeerrNG returned HTTP {(int)ex.StatusCode} ({ex.StatusCode}). {ex.Message}");
+            }
+
             return StatusCode(StatusCodes.Status502BadGateway, ex.Message);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(StatusCodes.Status408RequestTimeout, "The SeerrNG connection test was cancelled.");
+        }
+        catch (OperationCanceledException ex)
+        {
+            _logger.LogWarning(ex, "Progress Sync: SeerrNG connection test timed out");
+            return StatusCode(StatusCodes.Status504GatewayTimeout, "SeerrNG did not respond before the timeout.");
         }
         catch (JsonException ex)
         {

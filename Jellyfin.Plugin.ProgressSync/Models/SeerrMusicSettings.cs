@@ -7,6 +7,9 @@ namespace Jellyfin.Plugin.ProgressSync.Models;
 /// </summary>
 public sealed record SeerrMusicSettings
 {
+    /// <summary>Gets a value indicating whether the SeerrNG beta integration is enabled.</summary>
+    public bool Enabled { get; init; }
+
     /// <summary>Gets the SeerrNG base URL.</summary>
     public string? ServerUrl { get; init; }
 

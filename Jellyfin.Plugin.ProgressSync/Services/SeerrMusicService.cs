@@ -32,7 +32,7 @@ public sealed class SeerrMusicService
     /// <returns>The authenticated SeerrNG user response.</returns>
     public Task<JsonElement> TestConnectionAsync(CancellationToken cancellationToken)
     {
-        return GetJsonAsync("auth/me", cancellationToken);
+        return SendJsonAsync(HttpMethod.Get, "auth/me", null, cancellationToken, false);
     }
 
     /// <summary>Searches SeerrNG music catalogs for artists, albums, and tracks.</summary>
@@ -86,19 +86,25 @@ public sealed class SeerrMusicService
 
     private Task<JsonElement> GetJsonAsync(string path, CancellationToken cancellationToken)
     {
-        return SendJsonAsync(HttpMethod.Get, path, null, cancellationToken);
+        return SendJsonAsync(HttpMethod.Get, path, null, cancellationToken, true);
     }
 
     private async Task<JsonElement> SendJsonAsync(
         HttpMethod method,
         string path,
         string? body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireEnabled = true)
     {
         var settings = _settings.Current;
         if (!settings.IsConfigured)
         {
             throw new InvalidOperationException("Configure the SeerrNG URL and API key first.");
+        }
+
+        if (requireEnabled && !settings.Enabled)
+        {
+            throw new InvalidOperationException("The SeerrNG beta integration is disabled.");
         }
 
         var baseUri = new Uri(settings.ServerUrl!.TrimEnd('/') + "/api/v1/", UriKind.Absolute);
@@ -109,12 +115,37 @@ public sealed class SeerrMusicService
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");
         }
 
-        using var response = await _httpClient.SendAsync(
-            request,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
+        HttpResponseMessage response;
+        try
         {
+            response = await _httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException ex)
+        {
+            throw new HttpRequestException(
+                "SeerrNG did not respond before the connection timeout.",
+                ex,
+                HttpStatusCode.BadGateway);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new HttpRequestException(
+                $"Could not reach SeerrNG at {baseUri.Host}:{baseUri.Port}. Check the web address, port, and server network.",
+                ex,
+                HttpStatusCode.BadGateway);
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
             if (path.StartsWith("user/jellyfin/", StringComparison.Ordinal)
                 && response.StatusCode == HttpStatusCode.NotFound)
             {
@@ -125,15 +156,16 @@ public sealed class SeerrMusicService
                 $"SeerrNG returned HTTP {(int)response.StatusCode} ({response.StatusCode}).",
                 null,
                 response.StatusCode);
-        }
+            }
 
-        var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        await using (stream.ConfigureAwait(false))
-        {
-            using var document = await JsonDocument.ParseAsync(
-                stream,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            return document.RootElement.Clone();
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using (stream.ConfigureAwait(false))
+            {
+                using var document = await JsonDocument.ParseAsync(
+                    stream,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                return document.RootElement.Clone();
+            }
         }
     }
 }
