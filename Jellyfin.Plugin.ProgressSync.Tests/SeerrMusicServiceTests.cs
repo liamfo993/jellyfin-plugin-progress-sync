@@ -15,6 +15,32 @@ namespace Jellyfin.Plugin.ProgressSync.Tests;
 public sealed class SeerrMusicServiceTests
 {
     [Fact]
+    public async Task TestConnectionAsync_UsesApiKeyUserEndpoint()
+    {
+        var path = TempSettingsPath();
+        try
+        {
+            var settings = CreateSettings(path);
+            using var client = new HttpClient(new StubHandler((request, _) =>
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Equal("https://seerr.example/api/v1/user?page=1&take=1", request.RequestUri!.AbsoluteUri);
+                Assert.Equal("test-api-key", request.Headers.GetValues("X-Api-Key").Single());
+                return Task.FromResult(JsonResponse("{\"page\":1,\"totalResults\":1,\"results\":[]}"));
+            }));
+            var service = new SeerrMusicService(client, settings);
+
+            var result = await service.TestConnectionAsync(CancellationToken.None);
+
+            Assert.Equal(1, result.GetProperty("page").GetInt32());
+        }
+        finally
+        {
+            DeleteSettings(path);
+        }
+    }
+
+    [Fact]
     public async Task SearchAsync_UsesMusicSearchEndpointAndServerSideApiKey()
     {
         var path = TempSettingsPath();

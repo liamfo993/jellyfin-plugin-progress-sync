@@ -30,9 +30,33 @@ public sealed class SeerrMusicService
     /// <summary>Checks that the configured API key authenticates with SeerrNG.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The authenticated SeerrNG user response.</returns>
-    public Task<JsonElement> TestConnectionAsync(CancellationToken cancellationToken)
+    public async Task<JsonElement> TestConnectionAsync(CancellationToken cancellationToken)
     {
-        return SendJsonAsync(HttpMethod.Get, "auth/me", null, cancellationToken, false);
+        HttpRequestException? lastError = null;
+        foreach (var endpoint in new[] { "user?page=1&take=1", "settings/main", "auth/me" })
+        {
+            try
+            {
+                return await SendJsonAsync(
+                    HttpMethod.Get,
+                    endpoint,
+                    null,
+                    cancellationToken,
+                    false).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex) when (
+                ex.StatusCode is HttpStatusCode.Unauthorized
+                    or HttpStatusCode.Forbidden
+                    or HttpStatusCode.NotFound)
+            {
+                lastError = ex;
+            }
+        }
+
+        throw lastError ?? new HttpRequestException(
+            "SeerrNG did not return a supported API endpoint.",
+            null,
+            HttpStatusCode.NotFound);
     }
 
     /// <summary>Searches SeerrNG music catalogs for artists, albums, and tracks.</summary>
