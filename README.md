@@ -86,8 +86,10 @@ Admins can also open the Progress Sync plugin page from the Plugins menu.
 
 ### SeerrNG music requests
 
-Open the **Seerr music** tab in the plugin settings and enter the SeerrNG base URL and an API key
-with **Manage Users** and **Manage Requests** permissions. The key stays on the Jellyfin server.
+Open the **Seerr music** tab in the plugin settings, select HTTP or HTTPS, enter the SeerrNG web
+address or IP and port, and provide an API key with **Manage Users** and **Manage Requests**
+permissions. Enable the **SeerrNG music integration (Beta)** switch to activate music search.
+The key stays on the Jellyfin server.
 Configure a default Lidarr music service in SeerrNG, and link each Jellyfin user's account there;
 requests are attributed to the linked SeerrNG user and use its permissions and approval rules.
 

@@ -70,7 +70,7 @@ public sealed class SeerrMusicController : ControllerBase
     {
         return CurrentUser() is null
             ? StatusCode(StatusCodes.Status403Forbidden)
-            : Ok(new { IsConfigured = _settings.Current.IsConfigured });
+            : Ok(new { IsConfigured = _settings.Current.IsConfigured && _settings.Current.Enabled });
     }
 
     /// <summary>Searches SeerrNG's music catalog for artists, albums, and tracks.</summary>

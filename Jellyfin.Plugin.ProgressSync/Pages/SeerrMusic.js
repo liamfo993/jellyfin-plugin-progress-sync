@@ -19,6 +19,44 @@ function errorText(error) {
     return error && typeof error.status === 'number' ? 'HTTP ' + error.status : 'network error';
 }
 
+function parseServerUrl(value) {
+    if (!value) {
+        return { scheme: 'http', host: '', port: '' };
+    }
+    try {
+        const url = new URL(value);
+        return {
+            scheme: url.protocol === 'https:' ? 'https' : 'http',
+            host: url.hostname,
+            port: url.port
+        };
+    } catch (error) {
+        return { scheme: 'http', host: value, port: '' };
+    }
+}
+
+function buildServerUrl(scheme, host, port) {
+    let address = host.trim();
+    if (!address) {
+        throw new Error('Enter the SeerrNG web address or IP.');
+    }
+    address = address.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (address.includes('/') || address.includes('?') || address.includes('#')) {
+        throw new Error('Enter only the SeerrNG web address or IP, not a path or query.');
+    }
+    if (port) {
+        const portNumber = Number(port);
+        if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+            throw new Error('Enter a valid SeerrNG port.');
+        }
+        address = address.includes(':') && !address.startsWith('[')
+            ? '[' + address + ']'
+            : address;
+        address += ':' + portNumber;
+    }
+    return scheme + '://' + address;
+}
+
 export default function (view) {
     const page = view.querySelector('#progressSyncSeerrMusic');
     const form = page.querySelector('#psSeerrMusicForm');
@@ -26,6 +64,7 @@ export default function (view) {
     const saveStatus = page.querySelector('#psSeerrMusicSaveStatus');
     const saveButton = page.querySelector('#psSaveSeerrMusic');
     const testButton = page.querySelector('#psTestSeerrMusic');
+    const enabledCheckbox = page.querySelector('#psSeerrMusicEnabled');
     let isConfigured = false;
 
     LibraryMenu.setTabs('WatchHistory', 7, getTabs);
@@ -43,10 +82,16 @@ export default function (view) {
         try {
             const settings = await ApiClient.getJSON(ApiClient.getUrl('ProgressSync/Admin/SeerrMusic'));
             isConfigured = settings.IsConfigured === true;
-            page.querySelector('#psSeerrMusicServerUrl').value = settings.ServerUrl || '';
+            const server = parseServerUrl(settings.ServerUrl);
+            page.querySelector('#psSeerrMusicScheme').value = server.scheme;
+            page.querySelector('#psSeerrMusicHost').value = server.host;
+            page.querySelector('#psSeerrMusicPort').value = server.port;
+            enabledCheckbox.checked = settings.Enabled === true;
             testButton.disabled = !isConfigured;
             status.textContent = isConfigured
-                ? 'SeerrNG is configured. The saved API key is hidden.'
+                ? (enabledCheckbox.checked
+                    ? 'SeerrNG beta integration is configured and enabled.'
+                    : 'SeerrNG is configured but the beta integration is disabled.')
                 : 'SeerrNG is not configured.';
         } catch (error) {
             status.textContent = 'Could not load SeerrNG settings (' + errorText(error) + ').';
@@ -56,10 +101,22 @@ export default function (view) {
 
     async function saveSettings(event) {
         event.preventDefault();
+        let serverUrl;
+        try {
+            serverUrl = buildServerUrl(
+                page.querySelector('#psSeerrMusicScheme').value,
+                page.querySelector('#psSeerrMusicHost').value,
+                page.querySelector('#psSeerrMusicPort').value
+            );
+        } catch (error) {
+            saveStatus.textContent = error.message;
+            return;
+        }
         const update = {
-            ServerUrl: page.querySelector('#psSeerrMusicServerUrl').value,
+            ServerUrl: serverUrl,
             ApiKey: page.querySelector('#psSeerrMusicApiKey').value,
-            ClearCredentials: page.querySelector('#psSeerrMusicClearCredentials').checked
+            ClearCredentials: page.querySelector('#psSeerrMusicClearCredentials').checked,
+            Enabled: enabledCheckbox.checked
         };
         saveButton.disabled = true;
         testButton.disabled = true;

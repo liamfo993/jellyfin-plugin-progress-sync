@@ -127,7 +127,7 @@ public sealed class SeerrMusicServiceTests
     private static SeerrMusicSettingsStore CreateSettings(string path)
     {
         var settings = new SeerrMusicSettingsStore(path, NullLogger<SeerrMusicSettingsStore>.Instance);
-        settings.Save(new SeerrMusicSettingsUpdate("https://seerr.example", "test-api-key", false));
+        settings.Save(new SeerrMusicSettingsUpdate("https://seerr.example", "test-api-key", false, true));
         return settings;
     }
 

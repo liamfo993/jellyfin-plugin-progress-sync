@@ -67,7 +67,12 @@ public sealed class SeerrMusicSettingsStore
                 throw new ArgumentException("Enter both a SeerrNG URL and API key, or clear the connection.");
             }
 
-            var settings = new SeerrMusicSettings { ServerUrl = serverUrl, ApiKey = apiKey };
+            var settings = new SeerrMusicSettings
+            {
+                Enabled = update.ClearCredentials ? false : update.Enabled,
+                ServerUrl = serverUrl,
+                ApiKey = apiKey
+            };
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var tempPath = _path + ".tmp";
             using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
