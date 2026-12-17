@@ -5,4 +5,5 @@ namespace Jellyfin.Plugin.ProgressSync.Models;
 /// </summary>
 /// <param name="IsConfigured">Whether both connection values are configured.</param>
 /// <param name="ServerUrl">The configured SeerrNG URL.</param>
-public sealed record SeerrMusicSettingsResponse(bool IsConfigured, string? ServerUrl);
+/// <param name="Enabled">Whether the SeerrNG beta integration is enabled.</param>
+public sealed record SeerrMusicSettingsResponse(bool IsConfigured, string? ServerUrl, bool Enabled);
