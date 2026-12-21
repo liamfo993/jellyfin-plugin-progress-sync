@@ -166,20 +166,13 @@ test('individual hide displays progress until success or failure', async () => {
     }
 });
 
-test('a changing current track is not hidden after confirmation', async () => {
+test('music is not offered as a hide control on playback surfaces', async () => {
     const requests = [];
     const ui = setup(async request => { requests.push(request); });
-    let answer;
-    ui.setConfirm((_, __, callback) => { answer = callback; });
     ui.setPagePlaying('first');
     ui.addControls({ querySelectorAll: () => [] });
-    const action = click(ui.pageButton);
-    ui.setPagePlaying('second');
-    answer(true);
-    await action;
+    assert.equal(ui.pageButton, undefined);
     assert.equal(requests.length, 0);
-    assert.match(ui.alerts[0], /item changed/);
-    assert.equal(ui.pageButton.disabled, false);
 });
 
 test('multi-select hides supported items and reports unsupported and failed items', async () => {
@@ -213,20 +206,16 @@ test('multi-select hides supported items and reports unsupported and failed item
     await button.listeners.click();
     assert.match(ui.confirmations[1].message, /4 selected/);
     assert.deepEqual(requests, [
-        'ProgressSync/PersonalMusicVisibility/song-a',
-        'ProgressSync/PersonalVideoVisibility/movie',
-        'ProgressSync/PersonalMusicVisibility/album'
+        'ProgressSync/PersonalVideoVisibility/movie'
     ]);
-    assert.equal(items[0].removed, true);
-    assert.equal(items[1].removed, true);
+    assert.equal(items[0].removed, false);
+    assert.equal(items[1].removed, false);
     assert.equal(items[2].removed, false);
     assert.equal(items[3].removed, false);
     assert.equal(closed, true);
-    assert.equal(ui.skips, 1);
-    ui.runTimers();
-    assert.equal(ui.stops, 1);
-    assert.match(ui.alerts[0], /Hidden 2 item/);
-    assert.match(ui.alerts[0], /1 unsupported/);
+    assert.equal(ui.skips, 0);
+    assert.match(ui.alerts[0], /Hidden 0 item/);
+    assert.match(ui.alerts[0], /3 unsupported/);
     assert.match(ui.alerts[0], /1 item\(s\) could not/);
 });
 
@@ -235,7 +224,7 @@ test('multi-select shows progress while resolving and hiding items, then restore
     let rejectHide;
     const ui = setup(() => new Promise((_, reject) => { rejectHide = reject; }));
     ui.setDetailItem(() => new Promise(resolve => { resolveItem = resolve; }));
-    ui.setSelected([{ dataset: { id: 'song-a' }, remove() {} }]);
+    ui.setSelected([{ dataset: { id: 'movie' }, remove() {} }]);
     let button;
     const panel = {
         matches: selector => selector === '.selectionCommandsPanel',
@@ -249,7 +238,7 @@ test('multi-select shows progress while resolving and hiding items, then restore
     assert.equal(button.attributes['aria-busy'], 'true');
     assert.equal(button.children[1].hidden, false);
     assert.match(button.children[2].textContent, /Preparing 1/);
-    resolveItem({ Id: 'song-a', Type: 'Audio' });
+    resolveItem({ Id: 'movie', Type: 'Movie' });
     await new Promise(resolve => setImmediate(resolve));
     assert.match(button.children[2].textContent, /Hiding 1 of 1/);
     rejectHide({ status: 500 });
@@ -328,44 +317,26 @@ test('movie hide failures remain retryable and report the correct history tab', 
     assert.match(ui.alerts[0], /Hidden movies and series/);
 });
 
-test('full Now Playing page hides its current audio and skips its own player', async () => {
+test('full Now Playing page does not offer music dislike controls', async () => {
     const requests = [];
     const ui = setup(async request => { requests.push(request); });
     ui.setPagePlaying('page-song');
     ui.addControls({ querySelectorAll: () => [] });
-    assert.equal(ui.pageButton.hidden, false);
-    await click(ui.pageButton);
-    assert.equal(requests[0].url, 'ProgressSync/PersonalMusicVisibility/page-song');
-    assert.equal(ui.pageSkips, 1);
-    assert.equal(ui.skips, 0);
-    ui.runTimers();
-    assert.equal(ui.pageStops, 1);
+    assert.equal(ui.pageButton, undefined);
+    assert.equal(requests.length, 0);
 });
 
-test('full player button follows track changes and is hidden for video or stopped playback', async () => {
+test('full player does not add a music dislike control', async () => {
     const requests = [];
     const ui = setup(async request => { requests.push(request); });
     const root = { querySelectorAll: () => [] };
     ui.setPagePlaying('first');
     ui.addControls(root);
-    const button = ui.pageButton;
-    ui.setPagePlaying('second');
-    await click(button);
-    assert.equal(requests[0].url, 'ProgressSync/PersonalMusicVisibility/second');
-    ui.setPagePlaying('movie', 'Movie');
-    ui.addControls(root);
-    assert.equal(button.hidden, true);
-    assert.equal(button.style.display, 'none');
-    ui.setPagePlaying('third');
-    ui.addControls(root);
-    assert.equal(ui.pageButton, button);
-    assert.equal(button.hidden, false);
-    ui.setPagePlaying(null);
-    ui.addControls(root);
-    assert.equal(button.hidden, true);
+    assert.equal(ui.pageButton, undefined);
+    assert.equal(requests.length, 0);
 });
 
-test('adds hide controls to music listings and removes the hidden item', async () => {
+test('music listings do not add dislike controls', async () => {
     const ui = setup(async () => {});
     for (const type of ['Audio', 'MusicAlbum']) {
         let button;
@@ -377,9 +348,7 @@ test('adds hide controls to music listings and removes the hidden item', async (
         };
         const root = { querySelectorAll: () => [item] };
         ui.addControls(root);
-        assert.ok(button, `missing hide control for ${type}`);
-        await click(button);
-        assert.equal(item.removed, true);
+        assert.equal(button, undefined);
     }
 });
 

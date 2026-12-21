@@ -287,10 +287,16 @@ export default function openWatchHistory(apiClient, dialogHelper) {
                 const rules = await apiClient.getJSON(apiClient.getUrl('ProgressSync/PersonalVisibility/Users/' + userId));
                 if (!Array.isArray(rules)) throw new Error('Invalid hidden items response');
                 if (!card.isConnected) return;
+                const canUnhide = rules.some(rule => rule.CanUnhide === true);
+                const adminRoute = canUnhide
+                    ? 'ProgressSync/PersonalVisibility/Users/' + encodeURIComponent(userId)
+                    : null;
                 renderHiddenRules(views.find(view => view.key === 'hiddenMusic'),
-                    rules.filter(rule => rule.ItemType === 'Audio' || rule.ItemType === 'MusicAlbum'), null, false);
+                    rules.filter(rule => rule.ItemType === 'Audio' || rule.ItemType === 'MusicAlbum'),
+                    adminRoute, canUnhide);
                 renderHiddenRules(views.find(view => view.key === 'hiddenVideo'),
-                    rules.filter(rule => rule.ItemType === 'Movie' || rule.ItemType === 'Series'), null, false);
+                    rules.filter(rule => rule.ItemType === 'Movie' || rule.ItemType === 'Series'),
+                    adminRoute, canUnhide);
             } catch (error) {
                 allLoaded = false;
                 for (const view of views.filter(candidate => candidate.key === 'hiddenMusic' || candidate.key === 'hiddenVideo')) {

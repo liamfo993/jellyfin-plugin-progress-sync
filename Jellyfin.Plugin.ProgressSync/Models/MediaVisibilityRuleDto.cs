@@ -37,4 +37,8 @@ public sealed record MediaVisibilityRuleDto(
     /// <summary>Gets a value indicating whether the viewer also has a personal hide for this item.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsHiddenForViewer { get; init; }
+
+    /// <summary>Gets a value indicating whether the current viewer may unhide this owner rule.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanUnhide { get; init; }
 }

@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.ProgressSync.Services;
 
 /// <summary>Maps an opt-in Symfonium favorite action to a personal track hide.</summary>
-public sealed class FavoriteDislikeService : IHostedService
+public sealed class FavoriteDislikeService : IHostedService, IDisposable
 {
     private readonly IUserDataManager _userDataManager;
     private readonly WatchHistoryMenuStore _settings;
@@ -22,6 +22,7 @@ public sealed class FavoriteDislikeService : IHostedService
     private readonly MediaVisibilityService _visibility;
     private readonly PersonalVisibilityAutomationService? _automation;
     private readonly ILogger<FavoriteDislikeService> _logger;
+    private readonly SemaphoreSlim _syncLock = new(1, 1);
 
     /// <summary>Initializes a new instance of the <see cref="FavoriteDislikeService"/> class.</summary>
     /// <param name="userDataManager">The Jellyfin user data manager.</param>
@@ -82,6 +83,12 @@ public sealed class FavoriteDislikeService : IHostedService
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _syncLock.Dispose();
+    }
+
     private void OnUserDataSaved(object? sender, UserDataSaveEventArgs e)
     {
         _ = HandleAsync(e);
@@ -96,6 +103,7 @@ public sealed class FavoriteDislikeService : IHostedService
             return;
         }
 
+        await _syncLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             var existing = _store.Rules.FirstOrDefault(rule =>
@@ -144,6 +152,10 @@ public sealed class FavoriteDislikeService : IHostedService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Progress Sync: could not apply favorite dislike for item {ItemId}", e.Item.Id);
+        }
+        finally
+        {
+            _syncLock.Release();
         }
     }
 }

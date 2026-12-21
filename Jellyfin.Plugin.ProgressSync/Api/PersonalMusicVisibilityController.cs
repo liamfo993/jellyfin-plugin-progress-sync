@@ -8,6 +8,7 @@ using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.ProgressSync.Models;
 using Jellyfin.Plugin.ProgressSync.Services;
+using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.Movies;
@@ -133,7 +134,11 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             var displayRule = caller.Id != owner.Id && callerHide is not null
                 ? rule with { PersonalItemName = callerHide.PersonalItemName, PersonalItemType = callerHide.PersonalItemType }
                 : rule;
-            visible.Add(ToDto(displayRule, caller) with { IsHiddenForViewer = caller.Id != owner.Id && callerHide is not null });
+            visible.Add(ToDto(displayRule, caller) with
+            {
+                IsHiddenForViewer = caller.Id != owner.Id && callerHide is not null,
+                CanUnhide = caller.Id == owner.Id || caller.HasPermission(PermissionKind.IsAdministrator)
+            });
         }
 
         return visible.OrderBy(rule => rule.ItemName, StringComparer.OrdinalIgnoreCase).ToList();
@@ -231,6 +236,51 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         }
 
         var rule = _store.RemovePersonal(ruleId, user.Id);
+        if (rule is null)
+        {
+            return NotFound();
+        }
+
+        MediaVisibilityRule? removedSync = null;
+        try
+        {
+            if (_automation is not null)
+            {
+                removedSync = await _automation.OnUnhideAsync(rule, cancellationToken).ConfigureAwait(false);
+            }
+
+            await _service.ApplyAsync([rule.ItemId], cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            _store.AddPersonal(rule);
+            if (removedSync is not null)
+            {
+                _store.AddPersonal(removedSync);
+            }
+
+            throw;
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>Allows an administrator to unhide a personal rule belonging to another user.</summary>
+    /// <param name="userId">The owner of the personal rule.</param>
+    /// <param name="ruleId">The personal rule id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>No content.</returns>
+    [HttpDelete("~/ProgressSync/PersonalVisibility/Users/{userId}/{ruleId}")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    public async Task<ActionResult> AdminUnhide(Guid userId, Guid ruleId, CancellationToken cancellationToken)
+    {
+        var owner = _users.GetUserById(userId);
+        if (owner is null || owner.HasPermission(PermissionKind.IsDisabled))
+        {
+            return NotFound();
+        }
+
+        var rule = _store.RemovePersonal(ruleId, userId);
         if (rule is null)
         {
             return NotFound();

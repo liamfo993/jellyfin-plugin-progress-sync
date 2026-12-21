@@ -435,12 +435,11 @@
     function addMusicControls(root) {
         if (!dislikeButtonsEnabled) return;
         if (!window.ApiClient || !window.ApiClient.getCurrentUserId()) return;
-        const selector = '.card[data-type="Audio"][data-id],.card[data-type="MusicAlbum"][data-id],'
-            + '.card[data-type="Movie"][data-id],.card[data-type="Series"][data-id],'
-            + '.listItem[data-type="Audio"][data-id],.listItem[data-type="MusicAlbum"][data-id]';
+        const selector = '.card[data-type="Movie"][data-id],.card[data-type="Series"][data-id]';
         const items = Array.from(root.querySelectorAll(selector));
         if (root.matches && root.matches(selector)) items.unshift(root);
         for (const item of items) {
+            if (item.dataset.type !== 'Movie' && item.dataset.type !== 'Series') continue;
             const video = item.dataset.type === 'Movie' || item.dataset.type === 'Series';
             if (item.tagName === 'BUTTON' || !isCurrentServer(item)
                 || item.querySelector(video ? '.psHideVideo' : '.psHideMusic')) continue;
@@ -448,8 +447,6 @@
                 || item.querySelector('.cardBox') || item;
             target.appendChild(musicHideButton(() => item.dataset.id, () => item.remove(), null, video));
         }
-
-        addMusicPlaybackControls();
     }
 
     function addSelectionHideControl(root) {
@@ -504,10 +501,9 @@
                         }
                     }));
                     const supported = resolved.filter(entry => entry && entry.item
-                        && ['Audio', 'MusicAlbum', 'Movie', 'Series'].includes(entry.item.Type));
+                        && ['Movie', 'Series'].includes(entry.item.Type));
                     const unsupported = resolved.filter(entry => entry && (!entry.item
-                        || !['Audio', 'MusicAlbum', 'Movie', 'Series'].includes(entry.item.Type))).length;
-                    supported.sort((a, b) => Number(a.item.Type === 'MusicAlbum') - Number(b.item.Type === 'MusicAlbum'));
+                        || !['Movie', 'Series'].includes(entry.item.Type))).length;
                     for (const [index, entry] of supported.entries()) {
                         if (window.ApiClient !== apiClient || !sameItemId(userId, apiClient.getCurrentUserId())) {
                             failed += supported.length - index;
@@ -518,12 +514,10 @@
                         try {
                             await apiClient.ajax({
                                 type: 'POST',
-                                url: apiClient.getUrl('ProgressSync/' + (video ? 'PersonalVideoVisibility/' : 'PersonalMusicVisibility/')
-                                    + encodeURIComponent(entry.item.Id))
+                                url: apiClient.getUrl('ProgressSync/PersonalVideoVisibility/' + encodeURIComponent(entry.item.Id))
                             });
                             hidden++;
                             if (window.ApiClient === apiClient && sameItemId(userId, apiClient.getCurrentUserId())) {
-                                if (entry.item.Type === 'Audio') skipHiddenMusic(apiClient, userId, entry.item.Id);
                                 entry.element.remove();
                             }
                         } catch (error) {
@@ -609,11 +603,6 @@
             const apiClient = window.ApiClient;
             const item = await apiClient.getItem(apiClient.getCurrentUserId(), itemId);
             if (item && (item.Type === 'Audio' || item.Type === 'MusicAlbum')) {
-                if (!bar.querySelector('.psHideMusic')) {
-                    const button = musicHideButton(() => item.Id);
-                    button.classList.add('detailButton');
-                    bar.insertBefore(button, bar.querySelector('.btnMoreCommands'));
-                }
                 return;
             }
             if (!item || !SUPPORTED.has(item.Type) || bar.querySelector('.btnProgressSync')) {

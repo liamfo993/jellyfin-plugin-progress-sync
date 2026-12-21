@@ -156,6 +156,17 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task AdminCanUnhideAnotherUsersPersonalRule()
+    {
+        var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });
+        var token = TestContext.Current.CancellationToken;
+        var bobRule = (await As(_bob).Hide(song.Id, token)).Value!;
+
+        Assert.Equal(204, Status(await As(_alice).AdminUnhide(_bob.Id, bobRule.Id, token)));
+        Assert.DoesNotContain(_store.Rules, rule => rule.Id == bobRule.Id);
+    }
+
+    [Fact]
     public async Task UserHides_RequireHistoryPermissionAndViewerItemAccess()
     {
         var movie = _server.AddItem(new Movie { Id = Guid.NewGuid(), Name = "Movie" });
