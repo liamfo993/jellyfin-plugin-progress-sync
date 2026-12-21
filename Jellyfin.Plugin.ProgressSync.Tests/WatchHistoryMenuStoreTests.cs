@@ -44,11 +44,14 @@ public sealed class WatchHistoryMenuStoreTests : IDisposable
     {
         var store = NewStore();
         Assert.True(store.Current.DislikeButtonsEnabled);
+        Assert.False(store.Current.FavoriteDislikeEnabled);
 
         store.SetDislikeButtonsEnabled(false);
+        store.SetFavoriteDislikeEnabled(true);
 
         var reloaded = NewStore().Current;
         Assert.False(reloaded.DislikeButtonsEnabled);
+        Assert.True(reloaded.FavoriteDislikeEnabled);
     }
 
     public void Dispose()

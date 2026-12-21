@@ -24,6 +24,9 @@ public sealed record MediaVisibilityRule(
     /// <summary>Gets a value indicating whether automation created this personal rule.</summary>
     public bool IsSyncedPersonalHide { get; init; }
 
+    /// <summary>Gets a value indicating whether a Symfonium favorite created this personal rule.</summary>
+    public bool IsFavoriteDislike { get; init; }
+
     /// <summary>Gets the tag used to apply this rule through Jellyfin's parental visibility checks.</summary>
     public string VisibilityTag => "ProgressSync.Hidden." + Id.ToString("N");
 

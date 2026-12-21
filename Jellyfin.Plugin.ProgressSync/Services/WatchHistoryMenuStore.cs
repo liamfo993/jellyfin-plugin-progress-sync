@@ -74,6 +74,16 @@ public sealed class WatchHistoryMenuStore
         }
     }
 
+    /// <summary>Updates whether favorites create personal hides.</summary>
+    /// <param name="enabled">Whether favorite-dislike behavior is enabled.</param>
+    public void SetFavoriteDislikeEnabled(bool enabled)
+    {
+        lock (_writeLock)
+        {
+            Save(_current with { FavoriteDislikeEnabled = enabled });
+        }
+    }
+
     /// <summary>Persists and publishes settings.</summary>
     /// <param name="settings">The settings to save.</param>
     public void Save(WatchHistoryMenuSettings settings)

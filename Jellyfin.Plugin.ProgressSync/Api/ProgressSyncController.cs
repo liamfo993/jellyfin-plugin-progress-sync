@@ -712,7 +712,7 @@ public sealed class ProgressSyncController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Updates dislike-button settings.</summary>
+    /// <summary>Updates dislike-button and favorite-dislike settings.</summary>
     /// <param name="settings">The dislike settings.</param>
     /// <returns>No content when saved.</returns>
     [HttpPost("Admin/DislikeSettings")]
@@ -727,7 +727,11 @@ public sealed class ProgressSyncController : ControllerBase
         }
 
         _watchHistoryMenu.SetDislikeButtonsEnabled(settings.DislikeButtonsEnabled);
-        _logger.LogInformation("Progress Sync: administrator {State} dislike buttons", settings.DislikeButtonsEnabled ? "enabled" : "disabled");
+        _watchHistoryMenu.SetFavoriteDislikeEnabled(settings.FavoriteDislikeEnabled);
+        _logger.LogInformation(
+            "Progress Sync: administrator enabled dislike buttons={Buttons}, favorite dislikes={Favorites}",
+            settings.DislikeButtonsEnabled,
+            settings.FavoriteDislikeEnabled);
         return NoContent();
     }
 
