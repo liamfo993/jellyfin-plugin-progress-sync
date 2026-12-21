@@ -71,7 +71,8 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
 
         return _store.Rules.Where(rule => rule.UserId == user.Id && rule.PersonalItemName is not null
                 && rule.PersonalItemType is "Audio" or "MusicAlbum")
-            .OrderBy(rule => rule.PersonalItemName, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(rule => rule.CreatedUtc)
+            .ThenBy(rule => rule.PersonalItemName, StringComparer.OrdinalIgnoreCase)
             .Select(rule => ToDto(rule, user)).ToList();
     }
 

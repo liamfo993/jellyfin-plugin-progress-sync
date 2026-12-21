@@ -50,6 +50,32 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
     }
 
     [Fact]
+    public void HiddenMusic_IsOrderedMostRecentlyHiddenFirst()
+    {
+        var older = new MediaVisibilityRule(
+            Guid.NewGuid(), Guid.NewGuid(), _alice.Id, null, null, null, null,
+            new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc))
+        {
+            PersonalItemName = "Alpha",
+            PersonalItemType = "Audio"
+        };
+        var newer = new MediaVisibilityRule(
+            Guid.NewGuid(), Guid.NewGuid(), _alice.Id, null, null, null, null,
+            new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc))
+        {
+            PersonalItemName = "Zulu",
+            PersonalItemType = "Audio"
+        };
+        _store.AddPersonal(older);
+        _store.AddPersonal(newer);
+
+        var rules = As(_alice).Get().Value!;
+
+        Assert.Equal(newer.Id, rules[0].Id);
+        Assert.Equal(older.Id, rules[1].Id);
+    }
+
+    [Fact]
     public async Task PersonalRules_AreIdempotentAndCannotRemoveOtherOrAdminRules()
     {
         var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });
