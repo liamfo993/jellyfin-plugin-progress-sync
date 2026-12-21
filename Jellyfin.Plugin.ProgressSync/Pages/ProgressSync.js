@@ -24,7 +24,6 @@ export default function (view) {
     });
 
     const buttons = view.querySelector('#psDislikeButtonsEnabled');
-    const symphonium = view.querySelector('#psSymphoniumShareDislikeEnabled');
     const save = view.querySelector('#psSaveDislikeSettings');
     const status = view.querySelector('#psDislikeSettingsStatus');
     const form = view.querySelector('#psDislikeSettingsForm');
@@ -42,8 +41,7 @@ export default function (view) {
                     data: JSON.stringify({
                         Enabled: current.Enabled,
                         RatingsEnabled: current.RatingsEnabled,
-                        DislikeButtonsEnabled: buttons.checked,
-                        SymfoniumShareDislikeEnabled: symphonium.checked
+                        DislikeButtonsEnabled: buttons.checked
                     }),
                     contentType: 'application/json'
                 });
@@ -64,16 +62,13 @@ export default function (view) {
     }
 
     async function loadDislikeSettings() {
-        if (!buttons || !symphonium || !save) return;
+        if (!buttons || !save) return;
         buttons.disabled = true;
-        symphonium.disabled = true;
         save.disabled = true;
         try {
             const settings = await ApiClient.getJSON(ApiClient.getUrl('ProgressSync/WatchHistoryMenu'));
             buttons.checked = settings.DislikeButtonsEnabled !== false;
-            symphonium.checked = settings.SymfoniumShareDislikeEnabled === true;
             buttons.disabled = false;
-            symphonium.disabled = false;
             save.disabled = false;
             status.textContent = '';
         } catch (error) {

@@ -74,16 +74,6 @@ public sealed class WatchHistoryMenuStore
         }
     }
 
-    /// <summary>Updates the Symfonium share-dislike integration without changing other settings.</summary>
-    /// <param name="enabled">Whether share-dislike is enabled.</param>
-    public void SetSymfoniumShareDislikeEnabled(bool enabled)
-    {
-        lock (_writeLock)
-        {
-            Save(_current with { SymfoniumShareDislikeEnabled = enabled });
-        }
-    }
-
     /// <summary>Persists and publishes settings.</summary>
     /// <param name="settings">The settings to save.</param>
     public void Save(WatchHistoryMenuSettings settings)
