@@ -78,6 +78,7 @@
     let watchHistoryMenuRequest = null;
     let watchHistoryDialogModule = null;
     let seerrMusicSearchModule = null;
+    let dislikeButtonsEnabled = true;
 
     function removeWatchHistoryMenuLink() {
         document.getElementById('progressSyncWatchHistoryMenuLink')?.remove();
@@ -157,6 +158,14 @@
             .then(function (settings) {
                 if (apiClient.getCurrentUserId() === userId) {
                     setWatchHistoryMenuEnabled(settings.Enabled === true);
+                    dislikeButtonsEnabled = settings.DislikeButtonsEnabled !== false;
+                    if (!dislikeButtonsEnabled) {
+                        document.querySelectorAll('.psHideMusic,.psHideVideo,.psHideSelected')
+                            .forEach(function (button) { button.remove(); });
+                    } else {
+                        addMusicControls(document);
+                        addSelectionHideControl(document);
+                    }
                 }
             })
             .catch(function (error) {
@@ -242,6 +251,16 @@
     addSelectionHideControl(document);
     window.addEventListener('progressSync:watchHistoryMenuChanged', function (event) {
         setWatchHistoryMenuEnabled(Boolean(event.detail && event.detail.Enabled));
+        if (event.detail && typeof event.detail.DislikeButtonsEnabled === 'boolean') {
+            dislikeButtonsEnabled = event.detail.DislikeButtonsEnabled;
+            if (!dislikeButtonsEnabled) {
+                document.querySelectorAll('.psHideMusic,.psHideVideo,.psHideSelected')
+                    .forEach(function (button) { button.remove(); });
+            } else {
+                addMusicControls(document);
+                addSelectionHideControl(document);
+            }
+        }
     });
 
     // The script is deferred; handle a details view that is already visible (e.g. hard reload on #/details).
@@ -414,6 +433,7 @@
     }
 
     function addMusicControls(root) {
+        if (!dislikeButtonsEnabled) return;
         if (!window.ApiClient || !window.ApiClient.getCurrentUserId()) return;
         const selector = '.card[data-type="Audio"][data-id],.card[data-type="MusicAlbum"][data-id],'
             + '.card[data-type="Movie"][data-id],.card[data-type="Series"][data-id],'
@@ -433,6 +453,7 @@
     }
 
     function addSelectionHideControl(root) {
+        if (!dislikeButtonsEnabled) return;
         const panels = Array.from(root.querySelectorAll('.selectionCommandsPanel'));
         if (root.matches && root.matches('.selectionCommandsPanel')) panels.unshift(root);
         for (const panel of panels) {

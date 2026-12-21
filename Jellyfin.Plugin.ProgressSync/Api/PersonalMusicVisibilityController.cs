@@ -31,6 +31,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
     private readonly MediaVisibilityStore _store;
     private readonly MediaVisibilityService _service;
     private readonly PersonalVisibilityAutomationService? _automation;
+    private readonly WatchHistoryMenuStore? _menuSettings;
 
     /// <summary>Initializes a new instance of the <see cref="PersonalMusicVisibilityController"/> class.</summary>
     /// <param name="users">The user manager.</param>
@@ -51,11 +52,52 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
     /// <param name="store">The visibility store.</param>
     /// <param name="service">The visibility service.</param>
     /// <param name="automation">The personal visibility automation service.</param>
-    [ActivatorUtilitiesConstructor]
     public PersonalMusicVisibilityController(IUserManager users, ILibraryManager library, MediaVisibilityStore store, MediaVisibilityService service, PersonalVisibilityAutomationService automation)
         : this(users, library, store, service)
     {
         _automation = automation;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PersonalMusicVisibilityController"/> class with Symfonium share-dislike settings.
+    /// </summary>
+    /// <param name="users">The user manager.</param>
+    /// <param name="library">The library manager.</param>
+    /// <param name="store">The visibility store.</param>
+    /// <param name="service">The visibility service.</param>
+    /// <param name="automation">The personal visibility automation service.</param>
+    /// <param name="menuSettings">The dislike settings store.</param>
+    [ActivatorUtilitiesConstructor]
+    public PersonalMusicVisibilityController(
+        IUserManager users,
+        ILibraryManager library,
+        MediaVisibilityStore store,
+        MediaVisibilityService service,
+        PersonalVisibilityAutomationService automation,
+        WatchHistoryMenuStore menuSettings)
+        : this(users, library, store, service, automation)
+    {
+        _menuSettings = menuSettings;
+    }
+
+    /// <summary>Registers a personal dislike for a track when a Symfonium share action is used.</summary>
+    /// <param name="itemId">The track or album item identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The personal visibility rule or an error.</returns>
+    [HttpPost("~/ProgressSync/SymphoniumShareDislike/{itemId}")]
+    [HttpPost("~/ProgressSync/SymfoniumShareDislike/{itemId}")]
+    [ProducesResponseType(typeof(MediaVisibilityRuleDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<MediaVisibilityRuleDto>> SymfoniumShareDislike(Guid itemId, CancellationToken cancellationToken)
+    {
+        if (_menuSettings is null || !_menuSettings.Current.SymfoniumShareDislikeEnabled)
+        {
+            return Conflict("Symphonium share dislikes are disabled.");
+        }
+
+        return await HideCore(itemId, false, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Lists the caller's personal music hides.</summary>

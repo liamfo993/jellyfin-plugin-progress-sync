@@ -294,6 +294,9 @@ public sealed class PersonalVisibilityAutomationTests : IDisposable
             .AddSingleton(_rules)
             .AddSingleton(_visibility)
             .AddSingleton(_automation)
+            .AddSingleton(new WatchHistoryMenuStore(
+                Path.Combine(Path.GetTempPath(), "ps-controller-test-" + Guid.NewGuid().ToString("N") + ".json"),
+                NullLogger<WatchHistoryMenuStore>.Instance))
             .BuildServiceProvider();
         var factory = ActivatorUtilities.CreateFactory(typeof(PersonalMusicVisibilityController), Type.EmptyTypes);
         var controller = Assert.IsType<PersonalMusicVisibilityController>(factory(services, []));

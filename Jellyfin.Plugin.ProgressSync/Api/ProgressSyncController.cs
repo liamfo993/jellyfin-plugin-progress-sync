@@ -712,6 +712,29 @@ public sealed class ProgressSyncController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Updates dislike-button and Symfonium share-dislike settings.</summary>
+    /// <param name="settings">The dislike integration settings.</param>
+    /// <returns>No content when saved.</returns>
+    [HttpPost("Admin/DislikeSettings")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public ActionResult UpdateDislikeSettings([FromBody] WatchHistoryMenuSettings? settings)
+    {
+        if (settings is null)
+        {
+            return BadRequest("Settings are required.");
+        }
+
+        _watchHistoryMenu.SetDislikeButtonsEnabled(settings.DislikeButtonsEnabled);
+        _watchHistoryMenu.SetSymfoniumShareDislikeEnabled(settings.SymfoniumShareDislikeEnabled);
+        _logger.LogInformation(
+            "Progress Sync: administrator enabled dislike buttons={Buttons}, Symfonium share dislikes={Symphonium}",
+            settings.DislikeButtonsEnabled,
+            settings.SymfoniumShareDislikeEnabled);
+        return NoContent();
+    }
+
     /// <summary>Gets whether Ratings plugin badges are enabled on Watch History.</summary>
     /// <returns>The current ratings setting.</returns>
     [HttpGet("WatchHistoryRatings")]

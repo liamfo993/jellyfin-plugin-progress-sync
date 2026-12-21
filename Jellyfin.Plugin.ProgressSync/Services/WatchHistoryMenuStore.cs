@@ -64,6 +64,26 @@ public sealed class WatchHistoryMenuStore
         }
     }
 
+    /// <summary>Updates the personal dislike-button setting without changing other settings.</summary>
+    /// <param name="enabled">Whether dislike buttons are enabled.</param>
+    public void SetDislikeButtonsEnabled(bool enabled)
+    {
+        lock (_writeLock)
+        {
+            Save(_current with { DislikeButtonsEnabled = enabled });
+        }
+    }
+
+    /// <summary>Updates the Symfonium share-dislike integration without changing other settings.</summary>
+    /// <param name="enabled">Whether share-dislike is enabled.</param>
+    public void SetSymfoniumShareDislikeEnabled(bool enabled)
+    {
+        lock (_writeLock)
+        {
+            Save(_current with { SymfoniumShareDislikeEnabled = enabled });
+        }
+    }
+
     /// <summary>Persists and publishes settings.</summary>
     /// <param name="settings">The settings to save.</param>
     public void Save(WatchHistoryMenuSettings settings)
@@ -96,14 +116,23 @@ public sealed class WatchHistoryMenuStore
     {
         if (!File.Exists(_path))
         {
-            return new WatchHistoryMenuSettings();
+            return new WatchHistoryMenuSettings(DislikeButtonsEnabled: true);
         }
 
         try
         {
             using var stream = File.OpenRead(_path);
-            return JsonSerializer.Deserialize<WatchHistoryMenuSettings>(stream, JsonOptions)
+            using var document = JsonDocument.Parse(stream);
+            var root = document.RootElement;
+            var settings = JsonSerializer.Deserialize<WatchHistoryMenuSettings>(root.GetRawText(), JsonOptions)
                 ?? new WatchHistoryMenuSettings();
+            if (!root.TryGetProperty(nameof(WatchHistoryMenuSettings.DislikeButtonsEnabled), out _)
+                && !root.TryGetProperty("dislikeButtonsEnabled", out _))
+            {
+                settings = settings with { DislikeButtonsEnabled = true };
+            }
+
+            return settings;
         }
         catch (JsonException ex)
         {

@@ -39,6 +39,21 @@ public sealed class WatchHistoryMenuStoreTests : IDisposable
         Assert.False(NewStore().Current.RatingsEnabled);
     }
 
+    [Fact]
+    public void DislikeSettingsArePersistedIndependently()
+    {
+        var store = NewStore();
+        Assert.True(store.Current.DislikeButtonsEnabled);
+        Assert.False(store.Current.SymfoniumShareDislikeEnabled);
+
+        store.SetDislikeButtonsEnabled(false);
+        store.SetSymfoniumShareDislikeEnabled(true);
+
+        var reloaded = NewStore().Current;
+        Assert.False(reloaded.DislikeButtonsEnabled);
+        Assert.True(reloaded.SymfoniumShareDislikeEnabled);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory))
