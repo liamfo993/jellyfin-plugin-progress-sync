@@ -1,6 +1,6 @@
 name: "Progress Sync"
 guid: "c16569f5-02ed-4d6a-bbdb-649455e512d5"
-version: "1.0.67.0"
+version: "1.0.68.0"
 targetAbi: "12.1.0.0"
 framework: "net10.0"
 owner: "liamfo993"
@@ -18,4 +18,4 @@ imageUrl: "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-
 artifacts:
   - "Jellyfin.Plugin.ProgressSync.dll"
 changelog: |-
-  Prevent transient Symfonium favorite/unfavorite events from immediately unhiding tracks and albums.
+  Stabilize Symfonium favorite hiding with multi-sample unfavorite verification and add detailed reconciliation and favorite-event diagnostics.

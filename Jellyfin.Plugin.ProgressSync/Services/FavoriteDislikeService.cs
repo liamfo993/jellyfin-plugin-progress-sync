@@ -18,6 +18,7 @@ namespace Jellyfin.Plugin.ProgressSync.Services;
 /// <summary>Maps an opt-in Symfonium favorite action to a personal track or album hide.</summary>
 public sealed class FavoriteDislikeService : IHostedService, IDisposable
 {
+    private const int UnfavoriteVerificationSamples = 3;
     private static readonly TimeSpan UnfavoriteVerificationDelay = TimeSpan.FromSeconds(1);
     private readonly IUserDataManager _userDataManager;
     private readonly WatchHistoryMenuStore _settings;
@@ -227,6 +228,9 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
             {
                 var favorites = new System.Collections.Generic.Dictionary<Guid, BaseItem>();
                 var startIndex = 0;
+                var scannedItems = 0;
+                var userDataMissing = 0;
+                var eligibleItems = 0;
                 while (true)
                 {
                     var result = _libraryManager.GetItemsResult(new InternalItemsQuery(user)
@@ -243,12 +247,21 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                     }
 
                     var items = result.Items.Where(item => item is Audio or MusicAlbum).ToList();
+                    eligibleItems += items.Count;
+                    scannedItems += result.Items.Count;
                     if (items.Count > 0)
                     {
                         var data = _userDataManager.GetUserDataBatch(items, user);
                         foreach (var item in items)
                         {
-                            if (data.GetValueOrDefault(item.Id)?.IsFavorite == true)
+                            var itemData = data.GetValueOrDefault(item.Id);
+                            if (itemData is null)
+                            {
+                                userDataMissing++;
+                                continue;
+                            }
+
+                            if (itemData.IsFavorite == true)
                             {
                                 favorites[item.Id] = item;
                             }
@@ -262,6 +275,10 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                     }
                 }
 
+                _log.Add(
+                    "favorites",
+                    $"Reconcile snapshot: user={user.Id}, libraryItems={scannedItems}, eligibleMusicItems={eligibleItems}, favorites={favorites.Count}, userDataMissing={userDataMissing}.");
+
                 foreach (var (itemId, item) in favorites)
                 {
                     var existing = _store.Rules.FirstOrDefault(rule =>
@@ -270,6 +287,9 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                         && rule.PersonalItemName is not null);
                     if (existing is not null)
                     {
+                        _log.Add(
+                            "favorites",
+                            $"Reconcile kept existing hide: user={user.Id}, item={itemId} ({item.Name}), source={(existing.IsFavoriteDislike ? "favorite" : "manual")}, favorite=true.");
                         continue;
                     }
 
@@ -316,15 +336,19 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                         continue;
                     }
 
-                    var data = _userDataManager.GetUserDataBatch([item], user).GetValueOrDefault(item.Id);
-                    if (data?.IsFavorite != false)
+                    if (!await IsFavoriteFalseConfirmedAsync(
+                        item,
+                        user,
+                        "reconcile",
+                        rule.Id,
+                        cancellationToken).ConfigureAwait(false))
                     {
                         continue;
                     }
 
                     _store.RemovePersonal(rule.Id, user.Id);
                     changedIds.Add(rule.ItemId);
-                    _log.Add("favorites", $"Reconcile removed favorite hide: user={user.Id}, item={rule.ItemId}.");
+                    _log.Add("favorites", $"Reconcile removed favorite hide: user={user.Id}, item={rule.ItemId}, reason=three consecutive IsFavorite=false samples.");
                 }
             }
 
@@ -343,11 +367,50 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         }
     }
 
+    private async Task<bool> IsFavoriteFalseConfirmedAsync(
+        BaseItem item,
+        User user,
+        string source,
+        Guid? ruleId,
+        CancellationToken cancellationToken)
+    {
+        for (var sample = 0; sample < UnfavoriteVerificationSamples; sample++)
+        {
+            if (sample > 0)
+            {
+                await Task.Delay(UnfavoriteVerificationDelay, cancellationToken).ConfigureAwait(false);
+            }
+
+            var data = _userDataManager.GetUserDataBatch([item], user).GetValueOrDefault(item.Id);
+            var state = data?.IsFavorite switch
+            {
+                true => "true",
+                false => "false",
+                null => "missing"
+            };
+            _log.Add(
+                "favorites",
+                $"Unfavorite verification: source={source}, user={user.Id}, item={item.Id}, rule={ruleId?.ToString() ?? "none"}, sample={sample + 1}/{UnfavoriteVerificationSamples}, IsFavorite={state}.");
+            if (data?.IsFavorite != false)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     internal async Task HandleAsync(UserDataSaveEventArgs e)
     {
-        if (e.Item is not (Audio or MusicAlbum)
-            || e.UserData is null)
+        if (e.UserData is null)
         {
+            _log.Add("favorites", $"Favorite event ignored: user={e.UserId}, item={e.Item?.Id}, reason=UserData was null.");
+            return;
+        }
+
+        if (e.Item is not (Audio or MusicAlbum))
+        {
+            _log.Add("favorites", $"Favorite event ignored: user={e.UserId}, item={e.Item?.Id}, name={e.Item?.Name}, reason=item type is neither Audio nor MusicAlbum.");
             return;
         }
 
@@ -362,6 +425,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         try
         {
             var isFavorite = eventIsFavorite;
+            var currentState = "event-only";
             if (_userManager is not null)
             {
                 var user = _userManager.GetUserById(e.UserId);
@@ -371,6 +435,11 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                     if (current is not null)
                     {
                         isFavorite = current.IsFavorite;
+                        currentState = isFavorite ? "true" : "false";
+                    }
+                    else
+                    {
+                        currentState = "missing";
                     }
                 }
             }
@@ -379,11 +448,17 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                 rule.UserId == e.UserId
                 && rule.ItemId == e.Item.Id
                 && rule.PersonalItemName is not null);
+            _log.Add(
+                "favorites",
+                $"Favorite event received: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}), reason={e.SaveReason}, eventIsFavorite={eventIsFavorite}, currentIsFavorite={currentState}, existingHide={(existing is null ? "none" : existing.IsFavoriteDislike ? "favorite" : "manual")}.");
 
             if (isFavorite)
             {
                 if (existing is not null)
                 {
+                    _log.Add(
+                        "favorites",
+                        $"Favorite event kept existing hide: user={e.UserId}, item={e.Item.Id}, source={(existing.IsFavoriteDislike ? "favorite" : "manual")}, reason=AddPersonal would not duplicate the personal rule.");
                     return;
                 }
 
@@ -413,18 +488,44 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                 return;
             }
 
-            await Task.Delay(UnfavoriteVerificationDelay, CancellationToken.None).ConfigureAwait(false);
+            var favoriteFalseConfirmed = false;
             if (_userManager is not null)
             {
                 var user = _userManager.GetUserById(e.UserId);
                 if (user is not null)
                 {
-                    var verified = _userDataManager.GetUserDataBatch([e.Item], user).GetValueOrDefault(e.Item.Id);
-                    if (verified?.IsFavorite == true)
-                    {
-                        return;
-                    }
+                    favoriteFalseConfirmed = await IsFavoriteFalseConfirmedAsync(
+                        e.Item,
+                        user,
+                        "favorite-event",
+                        existing?.Id,
+                        CancellationToken.None).ConfigureAwait(false);
                 }
+                else
+                {
+                    await Task.Delay(
+                        UnfavoriteVerificationDelay * UnfavoriteVerificationSamples,
+                        CancellationToken.None).ConfigureAwait(false);
+                    favoriteFalseConfirmed = true;
+                }
+            }
+            else
+            {
+                await Task.Delay(
+                    UnfavoriteVerificationDelay * UnfavoriteVerificationSamples,
+                    CancellationToken.None).ConfigureAwait(false);
+                favoriteFalseConfirmed = true;
+                _log.Add(
+                    "favorites",
+                    $"Unfavorite verification fallback: source=favorite-event, user={e.UserId}, item={e.Item.Id}, reason=user snapshot unavailable, waited={UnfavoriteVerificationDelay * UnfavoriteVerificationSamples}.");
+            }
+
+            if (!favoriteFalseConfirmed)
+            {
+                _log.Add(
+                    "favorites",
+                    $"Favorite event did not remove hide: user={e.UserId}, item={e.Item.Id}, reason=verification found IsFavorite=true or missing state.");
+                return;
             }
 
             if (existing is { IsFavoriteDislike: true })
@@ -432,6 +533,12 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                 _store.RemovePersonal(existing.Id, e.UserId);
                 _log.Add("favorites", $"Favorite event removed hide: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}).");
                 await _visibility.ApplyAsync([e.Item.Id], CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                _log.Add(
+                    "favorites",
+                    $"Favorite event confirmed unfavorite: user={e.UserId}, item={e.Item.Id}, reason=no favorite-dislike rule existed, existingHide={(existing is null ? "none" : "manual")}.");
             }
         }
         catch (Exception ex)
