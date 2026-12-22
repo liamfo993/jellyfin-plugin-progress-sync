@@ -8,7 +8,9 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Querying;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Xunit;
 
 namespace Jellyfin.Plugin.ProgressSync.Tests;
@@ -116,6 +118,49 @@ public sealed class FavoriteDislikeServiceTests : IDisposable
             Keys = []
         });
 
+        Assert.Empty(rules.Rules);
+    }
+
+    [Fact]
+    public async Task ReconcileAddsAlbumFavoriteAndRemovesClearedFavorite()
+    {
+        var server = new FakeServer();
+        var user = server.AddUser("alice");
+        var album = new MusicAlbum { Id = Guid.NewGuid(), Name = "Album" };
+        server.Library.Setup(manager => manager.GetItemsResult(It.IsAny<InternalItemsQuery>()))
+            .Returns(new QueryResult<BaseItem>([album]));
+        server.Library.Setup(manager => manager.GetItemById<BaseItem>(album.Id, It.IsAny<User>()))
+            .Returns(album);
+        server.Data[(user.Id, album.Id)] = new UserItemData { Key = "key", IsFavorite = true };
+
+        var settings = new WatchHistoryMenuStore(
+            Path.Combine(_directory, "settings.json"),
+            NullLogger<WatchHistoryMenuStore>.Instance);
+        settings.SetFavoriteDislikeEnabled(true);
+        var rules = new MediaVisibilityStore(
+            Path.Combine(_directory, "rules.json"),
+            NullLogger<MediaVisibilityStore>.Instance);
+        var visibility = new MediaVisibilityService(
+            server.Library.Object,
+            server.Users.Object,
+            rules,
+            NullLogger<MediaVisibilityService>.Instance);
+        var service = new FavoriteDislikeService(
+            server.UserData.Object,
+            settings,
+            rules,
+            visibility,
+            server.Users.Object,
+            server.Library.Object,
+            NullLogger<FavoriteDislikeService>.Instance);
+
+        await service.ReconcileAsync(TestContext.Current.CancellationToken);
+        var rule = Assert.Single(rules.Rules);
+        Assert.True(rule.IsFavoriteDislike);
+        Assert.Equal("MusicAlbum", rule.PersonalItemType);
+
+        server.Data[(user.Id, album.Id)].IsFavorite = false;
+        await service.ReconcileAsync(TestContext.Current.CancellationToken);
         Assert.Empty(rules.Rules);
     }
 

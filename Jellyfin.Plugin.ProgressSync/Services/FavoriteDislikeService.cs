@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.ProgressSync.Models;
 using MediaBrowser.Controller.Entities;
@@ -23,6 +25,10 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
     private readonly PersonalVisibilityAutomationService? _automation;
     private readonly ILogger<FavoriteDislikeService> _logger;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private readonly IUserManager? _userManager;
+    private readonly ILibraryManager? _libraryManager;
+    private CancellationTokenSource? _stopping;
+    private Task? _runTask;
 
     /// <summary>Initializes a new instance of the <see cref="FavoriteDislikeService"/> class.</summary>
     /// <param name="userDataManager">The Jellyfin user data manager.</param>
@@ -43,6 +49,35 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         _visibility = visibility;
         _automation = null;
         _logger = logger;
+        _userManager = null;
+        _libraryManager = null;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="FavoriteDislikeService"/> class for reconciliation.</summary>
+    /// <param name="userDataManager">The Jellyfin user data manager.</param>
+    /// <param name="settings">The dislike settings store.</param>
+    /// <param name="store">The visibility rules store.</param>
+    /// <param name="visibility">The visibility application service.</param>
+    /// <param name="userManager">The Jellyfin user manager.</param>
+    /// <param name="libraryManager">The Jellyfin library manager.</param>
+    /// <param name="logger">The logger.</param>
+    public FavoriteDislikeService(
+        IUserDataManager userDataManager,
+        WatchHistoryMenuStore settings,
+        MediaVisibilityStore store,
+        MediaVisibilityService visibility,
+        IUserManager userManager,
+        ILibraryManager libraryManager,
+        ILogger<FavoriteDislikeService> logger)
+    {
+        _userDataManager = userDataManager;
+        _settings = settings;
+        _store = store;
+        _visibility = visibility;
+        _automation = null;
+        _logger = logger;
+        _userManager = userManager;
+        _libraryManager = libraryManager;
     }
 
     /// <summary>Initializes a new instance of the <see cref="FavoriteDislikeService"/> class.</summary>
@@ -51,6 +86,8 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
     /// <param name="store">The visibility rules store.</param>
     /// <param name="visibility">The visibility application service.</param>
     /// <param name="automation">The personal visibility automation service.</param>
+    /// <param name="userManager">The Jellyfin user manager.</param>
+    /// <param name="libraryManager">The Jellyfin library manager.</param>
     /// <param name="logger">The logger.</param>
     [ActivatorUtilitiesConstructor]
     public FavoriteDislikeService(
@@ -59,6 +96,8 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         MediaVisibilityStore store,
         MediaVisibilityService visibility,
         PersonalVisibilityAutomationService automation,
+        IUserManager userManager,
+        ILibraryManager libraryManager,
         ILogger<FavoriteDislikeService> logger)
     {
         _userDataManager = userDataManager;
@@ -67,31 +106,205 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         _visibility = visibility;
         _automation = automation;
         _logger = logger;
+        _userManager = userManager;
+        _libraryManager = libraryManager;
     }
 
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _userDataManager.UserDataSaved += OnUserDataSaved;
+        _stopping = new CancellationTokenSource();
+        _runTask = RunAsync(_stopping.Token);
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync(CancellationToken cancellationToken)
     {
         _userDataManager.UserDataSaved -= OnUserDataSaved;
-        return Task.CompletedTask;
+        if (_stopping is not null)
+        {
+            await _stopping.CancelAsync().ConfigureAwait(false);
+        }
+
+        if (_runTask is not null)
+        {
+            await _runTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
         _syncLock.Dispose();
+        _stopping?.Dispose();
     }
 
     private void OnUserDataSaved(object? sender, UserDataSaveEventArgs e)
     {
         _ = HandleAsync(e);
+    }
+
+    private async Task RunAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await ReconcileAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Progress Sync: could not reconcile favorite hides");
+            }
+
+            try
+            {
+                if (!await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    break;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+        }
+    }
+
+    internal async Task ReconcileAsync(CancellationToken cancellationToken)
+    {
+        if (_userManager is null || _libraryManager is null)
+        {
+            return;
+        }
+
+        await _syncLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var changedIds = new System.Collections.Generic.HashSet<Guid>();
+        try
+        {
+            foreach (var user in _userManager.GetUsers())
+            {
+                var favorites = new System.Collections.Generic.Dictionary<Guid, BaseItem>();
+                var startIndex = 0;
+                while (true)
+                {
+                    var result = _libraryManager.GetItemsResult(new InternalItemsQuery(user)
+                    {
+                        Recursive = true,
+                        StartIndex = startIndex,
+                        Limit = 500,
+                        IncludeItemTypes = [BaseItemKind.Audio, BaseItemKind.MusicAlbum],
+                        EnableTotalRecordCount = false
+                    });
+                    if (result.Items.Count == 0)
+                    {
+                        break;
+                    }
+
+                    var items = result.Items.Where(item => item is Audio or MusicAlbum).ToList();
+                    if (items.Count > 0)
+                    {
+                        var data = _userDataManager.GetUserDataBatch(items, user);
+                        foreach (var item in items)
+                        {
+                            if (data.GetValueOrDefault(item.Id)?.IsFavorite == true)
+                            {
+                                favorites[item.Id] = item;
+                            }
+                        }
+                    }
+
+                    startIndex += result.Items.Count;
+                    if (result.Items.Count < 500)
+                    {
+                        break;
+                    }
+                }
+
+                foreach (var (itemId, item) in favorites)
+                {
+                    var existing = _store.Rules.FirstOrDefault(rule =>
+                        rule.UserId == user.Id
+                        && rule.ItemId == itemId
+                        && rule.PersonalItemName is not null);
+                    if (existing is not null)
+                    {
+                        continue;
+                    }
+
+                    var proposed = new MediaVisibilityRule(
+                        Guid.NewGuid(),
+                        itemId,
+                        user.Id,
+                        null,
+                        null,
+                        null,
+                        null,
+                        DateTime.UtcNow)
+                    {
+                        PersonalItemName = item.Name,
+                        PersonalItemType = item is MusicAlbum ? "MusicAlbum" : "Audio",
+                        IsFavoriteDislike = true
+                    };
+                    var rule = _store.AddPersonal(proposed);
+                    if (rule.Id == proposed.Id)
+                    {
+                        changedIds.Add(itemId);
+                        if (_automation is not null)
+                        {
+                            await _automation.OnHideAsync(rule, cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                }
+
+                foreach (var rule in _store.Rules
+                    .Where(rule => rule.UserId == user.Id
+                        && rule.IsFavoriteDislike
+                        && rule.PersonalItemName is not null)
+                    .ToArray())
+                {
+                    if (favorites.ContainsKey(rule.ItemId))
+                    {
+                        continue;
+                    }
+
+                    var item = _libraryManager.GetItemById<BaseItem>(rule.ItemId, user);
+                    if (item is not (Audio or MusicAlbum))
+                    {
+                        continue;
+                    }
+
+                    var data = _userDataManager.GetUserDataBatch([item], user).GetValueOrDefault(item.Id);
+                    if (data?.IsFavorite != false)
+                    {
+                        continue;
+                    }
+
+                    _store.RemovePersonal(rule.Id, user.Id);
+                    changedIds.Add(rule.ItemId);
+                }
+            }
+
+            if (changedIds.Count > 0)
+            {
+                await _visibility.ApplyAsync(changedIds, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Progress Sync: could not reconcile favorite hides");
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
     }
 
     internal async Task HandleAsync(UserDataSaveEventArgs e)
@@ -106,12 +319,26 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         await _syncLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
+            var isFavorite = e.UserData.IsFavorite;
+            if (_userManager is not null)
+            {
+                var user = _userManager.GetUserById(e.UserId);
+                if (user is not null)
+                {
+                    var current = _userDataManager.GetUserDataBatch([e.Item], user).GetValueOrDefault(e.Item.Id);
+                    if (current is not null)
+                    {
+                        isFavorite = current.IsFavorite;
+                    }
+                }
+            }
+
             var existing = _store.Rules.FirstOrDefault(rule =>
                 rule.UserId == e.UserId
                 && rule.ItemId == e.Item.Id
                 && rule.PersonalItemName is not null);
 
-            if (e.UserData.IsFavorite)
+            if (isFavorite)
             {
                 if (existing is not null)
                 {
