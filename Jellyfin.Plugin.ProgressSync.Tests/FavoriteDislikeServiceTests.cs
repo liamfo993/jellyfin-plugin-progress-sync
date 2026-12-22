@@ -209,6 +209,46 @@ public sealed class FavoriteDislikeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateUserRatingFavoriteEventHidesWhenSnapshotIsStillFalse()
+    {
+        var server = new FakeServer();
+        var user = server.AddUser("alice");
+        var song = new Audio { Id = Guid.NewGuid(), Name = "Song" };
+        server.Data[(user.Id, song.Id)] = new UserItemData { Key = "key", IsFavorite = false };
+        var settings = new WatchHistoryMenuStore(
+            Path.Combine(_directory, "settings.json"),
+            NullLogger<WatchHistoryMenuStore>.Instance);
+        settings.SetFavoriteDislikeEnabled(true);
+        var rules = new MediaVisibilityStore(
+            Path.Combine(_directory, "rules.json"),
+            NullLogger<MediaVisibilityStore>.Instance);
+        var visibility = new MediaVisibilityService(
+            server.Library.Object,
+            server.Users.Object,
+            rules,
+            NullLogger<MediaVisibilityService>.Instance);
+        var service = new FavoriteDislikeService(
+            server.UserData.Object,
+            settings,
+            rules,
+            visibility,
+            server.Users.Object,
+            server.Library.Object,
+            NullLogger<FavoriteDislikeService>.Instance);
+
+        await service.HandleAsync(new UserDataSaveEventArgs
+        {
+            UserId = user.Id,
+            Item = song,
+            UserData = new UserItemData { Key = "key", IsFavorite = true },
+            SaveReason = UserDataSaveReason.UpdateUserRating,
+            Keys = []
+        });
+
+        Assert.Single(rules.Rules);
+    }
+
+    [Fact]
     public async Task TransientUnfavoriteEventDoesNotRemoveVerifiedFavorite()
     {
         var server = new FakeServer();

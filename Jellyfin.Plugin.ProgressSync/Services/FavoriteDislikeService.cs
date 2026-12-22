@@ -5,10 +5,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.ProgressSync.Models;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -436,6 +438,12 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                     {
                         isFavorite = current.IsFavorite;
                         currentState = isFavorite ? "true" : "false";
+                        if (eventIsFavorite
+                            && e.SaveReason == UserDataSaveReason.UpdateUserRating)
+                        {
+                            isFavorite = true;
+                            currentState = "true (favorite event trusted)";
+                        }
                     }
                     else
                     {

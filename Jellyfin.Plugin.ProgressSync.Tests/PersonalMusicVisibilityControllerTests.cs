@@ -76,6 +76,27 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task UnhidingFavoriteDislikeClearsJellyfinFavorite()
+    {
+        var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });
+        _server.Library.Setup(manager => manager.GetItemById<BaseItem>(song.Id)).Returns(song);
+        _server.Data[(_alice.Id, song.Id)] = new UserItemData { Key = "key", IsFavorite = true };
+        var rule = new MediaVisibilityRule(
+            Guid.NewGuid(), song.Id, _alice.Id, null, null, null, null, DateTime.UtcNow)
+        {
+            PersonalItemName = song.Name,
+            PersonalItemType = "Audio",
+            IsFavoriteDislike = true
+        };
+        _store.AddPersonal(rule);
+
+        Assert.Equal(204, Status(await As(_alice).Unhide(rule.Id, TestContext.Current.CancellationToken)));
+
+        Assert.Empty(_store.Rules);
+        Assert.False(_server.Data[(_alice.Id, song.Id)].IsFavorite);
+    }
+
+    [Fact]
     public async Task PersonalRules_AreIdempotentAndCannotRemoveOtherOrAdminRules()
     {
         var song = _server.AddItem(new Audio { Id = Guid.NewGuid(), Name = "Song" });
@@ -264,7 +285,14 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
     private PersonalMusicVisibilityController As(User? user)
     {
         var claims = user is null ? Array.Empty<Claim>() : [new Claim("Jellyfin-UserId", user.Id.ToString())];
-        return new PersonalMusicVisibilityController(_server.Users.Object, _server.Library.Object, _store, _service)
+        return new PersonalMusicVisibilityController(
+            _server.Users.Object,
+            _server.Library.Object,
+            _store,
+            _service,
+            null!,
+            _server.UserData.Object,
+            new PluginLogStore())
         {
             ControllerContext = new ControllerContext
             {

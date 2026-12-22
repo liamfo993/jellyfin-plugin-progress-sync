@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data;
+using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.ProgressSync.Models;
@@ -14,6 +15,7 @@ using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -32,6 +34,8 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
     private readonly MediaVisibilityStore _store;
     private readonly MediaVisibilityService _service;
     private readonly PersonalVisibilityAutomationService? _automation;
+    private readonly IUserDataManager? _userDataManager;
+    private readonly PluginLogStore? _log;
 
     /// <summary>Initializes a new instance of the <see cref="PersonalMusicVisibilityController"/> class.</summary>
     /// <param name="users">The user manager.</param>
@@ -52,11 +56,22 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
     /// <param name="store">The visibility store.</param>
     /// <param name="service">The visibility service.</param>
     /// <param name="automation">The personal visibility automation service.</param>
+    /// <param name="userDataManager">The optional user data manager.</param>
+    /// <param name="log">The optional plugin diagnostic log.</param>
     [ActivatorUtilitiesConstructor]
-    public PersonalMusicVisibilityController(IUserManager users, ILibraryManager library, MediaVisibilityStore store, MediaVisibilityService service, PersonalVisibilityAutomationService automation)
+    public PersonalMusicVisibilityController(
+        IUserManager users,
+        ILibraryManager library,
+        MediaVisibilityStore store,
+        MediaVisibilityService service,
+        PersonalVisibilityAutomationService automation,
+        IUserDataManager? userDataManager = null,
+        PluginLogStore? log = null)
         : this(users, library, store, service)
     {
         _automation = automation;
+        _userDataManager = userDataManager;
+        _log = log;
     }
 
     /// <summary>Lists the caller's personal music hides.</summary>
@@ -242,8 +257,10 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         }
 
         MediaVisibilityRule? removedSync = null;
+        var favoriteCleared = false;
         try
         {
+            favoriteCleared = await ClearFavoriteHideSourceAsync(rule, user, cancellationToken).ConfigureAwait(false);
             if (_automation is not null)
             {
                 removedSync = await _automation.OnUnhideAsync(rule, cancellationToken).ConfigureAwait(false);
@@ -254,6 +271,11 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         catch
         {
             _store.AddPersonal(rule);
+            if (favoriteCleared)
+            {
+                await RestoreFavoriteHideSourceAsync(rule, user, cancellationToken).ConfigureAwait(false);
+            }
+
             if (removedSync is not null)
             {
                 _store.AddPersonal(removedSync);
@@ -262,7 +284,89 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             throw;
         }
 
+        if (favoriteCleared)
+        {
+            _log?.Add("favorites", $"Watch History unhide cleared Jellyfin favorite: user={user.Id}, item={rule.ItemId}, rule={rule.Id}, source=favorite-dislike.");
+        }
+        else
+        {
+            _log?.Add("favorites", $"Watch History unhide removed hide: user={user.Id}, item={rule.ItemId}, rule={rule.Id}, source={(rule.IsFavoriteDislike ? "favorite-dislike (favorite already cleared)" : "manual")}.");
+        }
+
         return NoContent();
+    }
+
+    private Task<bool> ClearFavoriteHideSourceAsync(MediaVisibilityRule rule, User user, CancellationToken cancellationToken)
+    {
+        if (!rule.IsFavoriteDislike || _userDataManager is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        var item = _library.GetItemById<BaseItem>(rule.ItemId, user);
+        if (item is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        var current = _userDataManager.GetUserDataBatch([item], user).GetValueOrDefault(item.Id);
+        if (current?.IsFavorite != true)
+        {
+            return Task.FromResult(false);
+        }
+
+        var updated = CopyUserData(current, isFavorite: false);
+        _userDataManager.SaveUserData(
+            user,
+            item,
+            updated,
+            UserDataSaveReason.UpdateUserRating,
+            cancellationToken);
+        return Task.FromResult(true);
+    }
+
+    private Task RestoreFavoriteHideSourceAsync(MediaVisibilityRule rule, User user, CancellationToken cancellationToken)
+    {
+        if (!rule.IsFavoriteDislike || _userDataManager is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        var item = _library.GetItemById<BaseItem>(rule.ItemId, user);
+        if (item is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        var current = _userDataManager.GetUserDataBatch([item], user).GetValueOrDefault(item.Id);
+        if (current is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        _userDataManager.SaveUserData(
+            user,
+            item,
+            CopyUserData(current, isFavorite: true),
+            UserDataSaveReason.UpdateUserRating,
+            cancellationToken);
+        return Task.CompletedTask;
+    }
+
+    private static UserItemData CopyUserData(UserItemData source, bool isFavorite)
+    {
+        return new UserItemData
+        {
+            Key = source.Key,
+            Rating = source.Rating,
+            IsFavorite = isFavorite,
+            PlaybackPositionTicks = source.PlaybackPositionTicks,
+            Played = source.Played,
+            PlayCount = source.PlayCount,
+            LastPlayedDate = source.LastPlayedDate,
+            AudioStreamIndex = source.AudioStreamIndex,
+            SubtitleStreamIndex = source.SubtitleStreamIndex
+        };
     }
 
     /// <summary>Allows an administrator to unhide a personal rule belonging to another user.</summary>
@@ -287,8 +391,10 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         }
 
         MediaVisibilityRule? removedSync = null;
+        var favoriteCleared = false;
         try
         {
+            favoriteCleared = await ClearFavoriteHideSourceAsync(rule, owner, cancellationToken).ConfigureAwait(false);
             if (_automation is not null)
             {
                 removedSync = await _automation.OnUnhideAsync(rule, cancellationToken).ConfigureAwait(false);
@@ -299,12 +405,26 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         catch
         {
             _store.AddPersonal(rule);
+            if (favoriteCleared)
+            {
+                await RestoreFavoriteHideSourceAsync(rule, owner, cancellationToken).ConfigureAwait(false);
+            }
+
             if (removedSync is not null)
             {
                 _store.AddPersonal(removedSync);
             }
 
             throw;
+        }
+
+        if (favoriteCleared)
+        {
+            _log?.Add("favorites", $"Admin unhide cleared Jellyfin favorite: user={owner.Id}, item={rule.ItemId}, rule={rule.Id}, source=favorite-dislike.");
+        }
+        else
+        {
+            _log?.Add("favorites", $"Admin unhide removed hide: user={owner.Id}, item={rule.ItemId}, rule={rule.Id}, source=manual.");
         }
 
         return NoContent();
