@@ -18,6 +18,7 @@ namespace Jellyfin.Plugin.ProgressSync.Services;
 /// <summary>Maps an opt-in Symfonium favorite action to a personal track or album hide.</summary>
 public sealed class FavoriteDislikeService : IHostedService, IDisposable
 {
+    private static readonly TimeSpan UnfavoriteVerificationDelay = TimeSpan.FromSeconds(1);
     private readonly IUserDataManager _userDataManager;
     private readonly WatchHistoryMenuStore _settings;
     private readonly MediaVisibilityStore _store;
@@ -350,6 +351,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
             return;
         }
 
+        var eventIsFavorite = e.UserData.IsFavorite;
         if (!_settings.Current.FavoriteDislikeEnabled)
         {
             _log.Add("favorites", $"Ignored favorite event while disabled: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}).");
@@ -359,7 +361,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         await _syncLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            var isFavorite = e.UserData.IsFavorite;
+            var isFavorite = eventIsFavorite;
             if (_userManager is not null)
             {
                 var user = _userManager.GetUserById(e.UserId);
@@ -409,6 +411,20 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
 
                 await _visibility.ApplyAsync([e.Item.Id], CancellationToken.None).ConfigureAwait(false);
                 return;
+            }
+
+            await Task.Delay(UnfavoriteVerificationDelay, CancellationToken.None).ConfigureAwait(false);
+            if (_userManager is not null)
+            {
+                var user = _userManager.GetUserById(e.UserId);
+                if (user is not null)
+                {
+                    var verified = _userDataManager.GetUserDataBatch([e.Item], user).GetValueOrDefault(e.Item.Id);
+                    if (verified?.IsFavorite == true)
+                    {
+                        return;
+                    }
+                }
             }
 
             if (existing is { IsFavoriteDislike: true })
