@@ -260,6 +260,11 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         var favoriteCleared = false;
         try
         {
+            if (rule.IsFavoriteDislike)
+            {
+                _store.SuppressFavoriteHide(user.Id, rule.ItemId);
+            }
+
             favoriteCleared = await ClearFavoriteHideSourceAsync(rule, user, cancellationToken).ConfigureAwait(false);
             if (_automation is not null)
             {
@@ -271,6 +276,11 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         catch
         {
             _store.AddPersonal(rule);
+            if (rule.IsFavoriteDislike)
+            {
+                _store.AllowFavoriteHide(user.Id, rule.ItemId);
+            }
+
             if (favoriteCleared)
             {
                 await RestoreFavoriteHideSourceAsync(rule, user, cancellationToken).ConfigureAwait(false);
@@ -394,6 +404,11 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         var favoriteCleared = false;
         try
         {
+            if (rule.IsFavoriteDislike)
+            {
+                _store.SuppressFavoriteHide(owner.Id, rule.ItemId);
+            }
+
             favoriteCleared = await ClearFavoriteHideSourceAsync(rule, owner, cancellationToken).ConfigureAwait(false);
             if (_automation is not null)
             {
@@ -405,6 +420,11 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         catch
         {
             _store.AddPersonal(rule);
+            if (rule.IsFavoriteDislike)
+            {
+                _store.AllowFavoriteHide(owner.Id, rule.ItemId);
+            }
+
             if (favoriteCleared)
             {
                 await RestoreFavoriteHideSourceAsync(rule, owner, cancellationToken).ConfigureAwait(false);

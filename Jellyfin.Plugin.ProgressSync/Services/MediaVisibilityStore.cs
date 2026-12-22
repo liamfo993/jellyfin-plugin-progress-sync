@@ -19,6 +19,7 @@ public sealed class MediaVisibilityStore
     private readonly Lock _writeLock = new();
     private readonly string _path;
     private readonly ILogger<MediaVisibilityStore> _logger;
+    private readonly HashSet<(Guid UserId, Guid ItemId)> _favoriteUnhides;
     private volatile IReadOnlyList<MediaVisibilityRule> _rules;
 
     /// <summary>
@@ -41,10 +42,51 @@ public sealed class MediaVisibilityStore
         _path = path;
         _logger = logger;
         _rules = Load();
+        _favoriteUnhides = LoadFavoriteUnhides();
     }
 
     /// <summary>Gets the current immutable rules snapshot.</summary>
     public IReadOnlyList<MediaVisibilityRule> Rules => _rules;
+
+    /// <summary>Records that a user explicitly unhid a favorite-created hide.</summary>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="itemId">The media item identifier.</param>
+    public void SuppressFavoriteHide(Guid userId, Guid itemId)
+    {
+        lock (_writeLock)
+        {
+            if (_favoriteUnhides.Add((userId, itemId)))
+            {
+                SaveFavoriteUnhides();
+            }
+        }
+    }
+
+    /// <summary>Clears an explicit favorite-hide unhide tombstone.</summary>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="itemId">The media item identifier.</param>
+    public void AllowFavoriteHide(Guid userId, Guid itemId)
+    {
+        lock (_writeLock)
+        {
+            if (_favoriteUnhides.Remove((userId, itemId)))
+            {
+                SaveFavoriteUnhides();
+            }
+        }
+    }
+
+    /// <summary>Returns whether reconciliation must not recreate this favorite hide.</summary>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="itemId">The media item identifier.</param>
+    /// <returns><see langword="true"/> when the explicit unhide is active.</returns>
+    public bool IsFavoriteHideSuppressed(Guid userId, Guid itemId)
+    {
+        lock (_writeLock)
+        {
+            return _favoriteUnhides.Contains((userId, itemId));
+        }
+    }
 
     /// <summary>Adds and persists a rule.</summary>
     /// <param name="rule">The rule to add.</param>
@@ -186,6 +228,65 @@ public sealed class MediaVisibilityStore
         {
             _logger.LogError(ex, "Progress Sync: could not read media visibility rules from {Path}", _path);
             return [];
+        }
+    }
+
+    private HashSet<(Guid UserId, Guid ItemId)> LoadFavoriteUnhides()
+    {
+        var path = _path + ".favorite-unhides.json";
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var entries = JsonSerializer.Deserialize<string[]>(stream, JsonOptions) ?? [];
+            var result = new HashSet<(Guid UserId, Guid ItemId)>();
+            foreach (var entry in entries)
+            {
+                var separator = entry.LastIndexOf(':');
+                if (separator > 0
+                    && Guid.TryParse(entry[..separator], out var userId)
+                    && Guid.TryParse(entry[(separator + 1)..], out var itemId))
+                {
+                    result.Add((userId, itemId));
+                }
+            }
+
+            return result;
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogError(ex, "Progress Sync: could not read favorite unhide state from {Path}", path);
+            return [];
+        }
+    }
+
+    private void SaveFavoriteUnhides()
+    {
+        var path = _path + ".favorite-unhides.json";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tempPath = path + ".tmp";
+        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(
+                stream,
+                _favoriteUnhides
+                    .Select(entry => entry.UserId.ToString("D") + ":" + entry.ItemId.ToString("D"))
+                    .ToArray(),
+                JsonOptions);
+            stream.Flush(true);
+        }
+
+        if (File.Exists(path))
+        {
+            File.Replace(tempPath, path, null);
+        }
+        else
+        {
+            File.Move(tempPath, path);
         }
     }
 }

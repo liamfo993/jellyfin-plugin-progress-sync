@@ -158,7 +158,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         while (!cancellationToken.IsCancellationRequested)
         {
             try
@@ -283,6 +283,14 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
 
                 foreach (var (itemId, item) in favorites)
                 {
+                    if (_store.IsFavoriteHideSuppressed(user.Id, itemId))
+                    {
+                        _log.Add(
+                            "favorites",
+                            $"Reconcile skipped favorite hide: user={user.Id}, item={itemId} ({item.Name}), reason=explicit Watch History unhide tombstone.");
+                        continue;
+                    }
+
                     var existing = _store.Rules.FirstOrDefault(rule =>
                         rule.UserId == user.Id
                         && rule.ItemId == itemId
@@ -462,6 +470,11 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
 
             if (isFavorite)
             {
+                if (e.SaveReason == UserDataSaveReason.UpdateUserRating)
+                {
+                    _store.AllowFavoriteHide(e.UserId, e.Item.Id);
+                }
+
                 if (existing is not null)
                 {
                     _log.Add(

@@ -93,6 +93,7 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
         Assert.Equal(204, Status(await As(_alice).Unhide(rule.Id, TestContext.Current.CancellationToken)));
 
         Assert.Empty(_store.Rules);
+        Assert.True(_store.IsFavoriteHideSuppressed(_alice.Id, song.Id));
         Assert.False(_server.Data[(_alice.Id, song.Id)].IsFavorite);
     }
 

@@ -365,6 +365,43 @@ public sealed class FavoriteDislikeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReconcileDoesNotRecreateExplicitlyUnhiddenFavorite()
+    {
+        var server = new FakeServer();
+        var user = server.AddUser("alice");
+        var song = new Audio { Id = Guid.NewGuid(), Name = "Song" };
+        server.Library.Setup(manager => manager.GetItemsResult(It.IsAny<InternalItemsQuery>()))
+            .Returns(new QueryResult<BaseItem>([song]));
+        server.Data[(user.Id, song.Id)] = new UserItemData { Key = "key", IsFavorite = true };
+
+        var settings = new WatchHistoryMenuStore(
+            Path.Combine(_directory, "settings.json"),
+            NullLogger<WatchHistoryMenuStore>.Instance);
+        settings.SetFavoriteDislikeEnabled(true);
+        var rules = new MediaVisibilityStore(
+            Path.Combine(_directory, "rules.json"),
+            NullLogger<MediaVisibilityStore>.Instance);
+        rules.SuppressFavoriteHide(user.Id, song.Id);
+        var visibility = new MediaVisibilityService(
+            server.Library.Object,
+            server.Users.Object,
+            rules,
+            NullLogger<MediaVisibilityService>.Instance);
+        var service = new FavoriteDislikeService(
+            server.UserData.Object,
+            settings,
+            rules,
+            visibility,
+            server.Users.Object,
+            server.Library.Object,
+            NullLogger<FavoriteDislikeService>.Instance);
+
+        await service.ReconcileAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(rules.Rules);
+    }
+
+    [Fact]
     public async Task ReconcileRemovesFavoriteHidesWhenIntegrationIsDisabled()
     {
         var server = new FakeServer();
