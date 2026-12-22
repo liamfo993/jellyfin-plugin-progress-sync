@@ -328,38 +328,6 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                         }
                     }
                 }
-
-                foreach (var rule in _store.Rules
-                    .Where(rule => rule.UserId == user.Id
-                        && rule.IsFavoriteDislike
-                        && rule.PersonalItemName is not null)
-                    .ToArray())
-                {
-                    if (favorites.ContainsKey(rule.ItemId))
-                    {
-                        continue;
-                    }
-
-                    var item = _libraryManager.GetItemById<BaseItem>(rule.ItemId, user);
-                    if (item is not (Audio or MusicAlbum))
-                    {
-                        continue;
-                    }
-
-                    if (!await IsFavoriteFalseConfirmedAsync(
-                        item,
-                        user,
-                        "reconcile",
-                        rule.Id,
-                        cancellationToken).ConfigureAwait(false))
-                    {
-                        continue;
-                    }
-
-                    _store.RemovePersonal(rule.Id, user.Id);
-                    changedIds.Add(rule.ItemId);
-                    _log.Add("favorites", $"Reconcile removed favorite hide: user={user.Id}, item={rule.ItemId}, reason=three consecutive IsFavorite=false samples.");
-                }
             }
 
             if (changedIds.Count > 0)
@@ -428,6 +396,14 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         if (!_settings.Current.FavoriteDislikeEnabled)
         {
             _log.Add("favorites", $"Ignored favorite event while disabled: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}).");
+            return;
+        }
+
+        if (e.SaveReason != UserDataSaveReason.UpdateUserRating)
+        {
+            _log.Add(
+                "favorites",
+                $"Ignored non-rating favorite event: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}), reason={e.SaveReason}, eventIsFavorite={eventIsFavorite}. Playback and progress saves cannot change Symphonium favorite hides.");
             return;
         }
 
