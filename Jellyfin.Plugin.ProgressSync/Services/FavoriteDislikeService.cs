@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.ProgressSync.Services;
 
-/// <summary>Maps an opt-in Symfonium favorite action to a personal track hide.</summary>
+/// <summary>Maps an opt-in Symfonium favorite action to a personal track or album hide.</summary>
 public sealed class FavoriteDislikeService : IHostedService, IDisposable
 {
     private readonly IUserDataManager _userDataManager;
@@ -97,7 +97,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
     internal async Task HandleAsync(UserDataSaveEventArgs e)
     {
         if (!_settings.Current.FavoriteDislikeEnabled
-            || e.Item is not Audio
+            || e.Item is not (Audio or MusicAlbum)
             || e.UserData is null)
         {
             return;
@@ -129,7 +129,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                     DateTime.UtcNow)
                 {
                     PersonalItemName = e.Item.Name,
-                    PersonalItemType = "Audio",
+                    PersonalItemType = e.Item is MusicAlbum ? "MusicAlbum" : "Audio",
                     IsFavoriteDislike = true
                 };
 

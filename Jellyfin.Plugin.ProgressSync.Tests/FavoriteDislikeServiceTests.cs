@@ -70,6 +70,56 @@ public sealed class FavoriteDislikeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FavoritingAlbumHidesAlbumAndUnfavoritingRemovesIt()
+    {
+        var server = new FakeServer();
+        var user = server.AddUser("alice");
+        var album = new MusicAlbum { Id = Guid.NewGuid(), Name = "Album" };
+        var settings = new WatchHistoryMenuStore(
+            Path.Combine(_directory, "settings.json"),
+            NullLogger<WatchHistoryMenuStore>.Instance);
+        settings.SetFavoriteDislikeEnabled(true);
+        var rules = new MediaVisibilityStore(
+            Path.Combine(_directory, "rules.json"),
+            NullLogger<MediaVisibilityStore>.Instance);
+        var visibility = new MediaVisibilityService(
+            server.Library.Object,
+            server.Users.Object,
+            rules,
+            NullLogger<MediaVisibilityService>.Instance);
+        var service = new FavoriteDislikeService(
+            server.UserData.Object,
+            settings,
+            rules,
+            visibility,
+            NullLogger<FavoriteDislikeService>.Instance);
+
+        await service.HandleAsync(new UserDataSaveEventArgs
+        {
+            UserId = user.Id,
+            Item = album,
+            UserData = new UserItemData { Key = "key", IsFavorite = true },
+            SaveReason = UserDataSaveReason.UpdateUserRating,
+            Keys = []
+        });
+
+        var rule = Assert.Single(rules.Rules);
+        Assert.True(rule.IsFavoriteDislike);
+        Assert.Equal("MusicAlbum", rule.PersonalItemType);
+
+        await service.HandleAsync(new UserDataSaveEventArgs
+        {
+            UserId = user.Id,
+            Item = album,
+            UserData = new UserItemData { Key = "key", IsFavorite = false },
+            SaveReason = UserDataSaveReason.UpdateUserRating,
+            Keys = []
+        });
+
+        Assert.Empty(rules.Rules);
+    }
+
+    [Fact]
     public async Task UnfavoritingDoesNotRemoveManualHide()
     {
         var server = new FakeServer();
