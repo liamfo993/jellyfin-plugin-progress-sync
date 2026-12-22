@@ -207,6 +207,45 @@ public sealed class FavoriteDislikeServiceTests : IDisposable
         Assert.Single(rules.Rules);
     }
 
+    [Fact]
+    public async Task ReconcileRemovesFavoriteHidesWhenIntegrationIsDisabled()
+    {
+        var server = new FakeServer();
+        var user = server.AddUser("alice");
+        var song = new Audio { Id = Guid.NewGuid(), Name = "Song" };
+        var settings = new WatchHistoryMenuStore(
+            Path.Combine(_directory, "settings.json"),
+            NullLogger<WatchHistoryMenuStore>.Instance);
+        settings.SetFavoriteDislikeEnabled(false);
+        var rules = new MediaVisibilityStore(
+            Path.Combine(_directory, "rules.json"),
+            NullLogger<MediaVisibilityStore>.Instance);
+        rules.AddPersonal(new MediaVisibilityRule(
+            Guid.NewGuid(), song.Id, user.Id, null, null, null, null, DateTime.UtcNow)
+        {
+            PersonalItemName = song.Name,
+            PersonalItemType = "Audio",
+            IsFavoriteDislike = true
+        });
+        var visibility = new MediaVisibilityService(
+            server.Library.Object,
+            server.Users.Object,
+            rules,
+            NullLogger<MediaVisibilityService>.Instance);
+        var service = new FavoriteDislikeService(
+            server.UserData.Object,
+            settings,
+            rules,
+            visibility,
+            server.Users.Object,
+            server.Library.Object,
+            NullLogger<FavoriteDislikeService>.Instance);
+
+        await service.ReconcileAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(rules.Rules);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory))

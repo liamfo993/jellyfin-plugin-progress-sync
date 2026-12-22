@@ -24,6 +24,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
     private readonly MediaVisibilityService _visibility;
     private readonly PersonalVisibilityAutomationService? _automation;
     private readonly ILogger<FavoriteDislikeService> _logger;
+    private readonly PluginLogStore _log;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly IUserManager? _userManager;
     private readonly ILibraryManager? _libraryManager;
@@ -49,6 +50,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         _visibility = visibility;
         _automation = null;
         _logger = logger;
+        _log = new PluginLogStore();
         _userManager = null;
         _libraryManager = null;
     }
@@ -76,6 +78,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         _visibility = visibility;
         _automation = null;
         _logger = logger;
+        _log = new PluginLogStore();
         _userManager = userManager;
         _libraryManager = libraryManager;
     }
@@ -89,6 +92,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
     /// <param name="userManager">The Jellyfin user manager.</param>
     /// <param name="libraryManager">The Jellyfin library manager.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="log">The plugin diagnostic log.</param>
     [ActivatorUtilitiesConstructor]
     public FavoriteDislikeService(
         IUserDataManager userDataManager,
@@ -98,7 +102,8 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         PersonalVisibilityAutomationService automation,
         IUserManager userManager,
         ILibraryManager libraryManager,
-        ILogger<FavoriteDislikeService> logger)
+        ILogger<FavoriteDislikeService> logger,
+        PluginLogStore log)
     {
         _userDataManager = userDataManager;
         _settings = settings;
@@ -106,6 +111,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         _visibility = visibility;
         _automation = automation;
         _logger = logger;
+        _log = log;
         _userManager = userManager;
         _libraryManager = libraryManager;
     }
@@ -189,6 +195,33 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         var changedIds = new System.Collections.Generic.HashSet<Guid>();
         try
         {
+            if (!_settings.Current.FavoriteDislikeEnabled)
+            {
+                var disabledRules = _store.Rules
+                    .Where(rule => rule.IsFavoriteDislike)
+                    .ToArray();
+                if (disabledRules.Length > 0)
+                {
+                    foreach (var rule in disabledRules)
+                    {
+                        if (rule.UserId is Guid userId)
+                        {
+                            _store.RemovePersonal(rule.Id, userId);
+                            changedIds.Add(rule.ItemId);
+                        }
+                    }
+
+                    _log.Add("favorites", $"Favorite hide integration is disabled; removed {disabledRules.Length} favorite hide rule(s).");
+                }
+
+                if (changedIds.Count > 0)
+                {
+                    await _visibility.ApplyAsync(changedIds, cancellationToken).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
             foreach (var user in _userManager.GetUsers())
             {
                 var favorites = new System.Collections.Generic.Dictionary<Guid, BaseItem>();
@@ -257,6 +290,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                     if (rule.Id == proposed.Id)
                     {
                         changedIds.Add(itemId);
+                        _log.Add("favorites", $"Reconcile added favorite hide: user={user.Id}, item={itemId} ({item.Name}).");
                         if (_automation is not null)
                         {
                             await _automation.OnHideAsync(rule, cancellationToken).ConfigureAwait(false);
@@ -289,6 +323,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
 
                     _store.RemovePersonal(rule.Id, user.Id);
                     changedIds.Add(rule.ItemId);
+                    _log.Add("favorites", $"Reconcile removed favorite hide: user={user.Id}, item={rule.ItemId}.");
                 }
             }
 
@@ -309,10 +344,15 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
 
     internal async Task HandleAsync(UserDataSaveEventArgs e)
     {
-        if (!_settings.Current.FavoriteDislikeEnabled
-            || e.Item is not (Audio or MusicAlbum)
+        if (e.Item is not (Audio or MusicAlbum)
             || e.UserData is null)
         {
+            return;
+        }
+
+        if (!_settings.Current.FavoriteDislikeEnabled)
+        {
+            _log.Add("favorites", $"Ignored favorite event while disabled: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}).");
             return;
         }
 
@@ -361,6 +401,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                 };
 
                 var rule = _store.AddPersonal(proposed);
+                _log.Add("favorites", $"Favorite event added hide: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}).");
                 if (_automation is not null && rule.Id == proposed.Id)
                 {
                     await _automation.OnHideAsync(rule, CancellationToken.None).ConfigureAwait(false);
@@ -373,6 +414,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
             if (existing is { IsFavoriteDislike: true })
             {
                 _store.RemovePersonal(existing.Id, e.UserId);
+                _log.Add("favorites", $"Favorite event removed hide: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}).");
                 await _visibility.ApplyAsync([e.Item.Id], CancellationToken.None).ConfigureAwait(false);
             }
         }

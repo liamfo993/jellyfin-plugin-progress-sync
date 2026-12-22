@@ -25,6 +25,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SeerrMusicSettingsStore>();
         serviceCollection.AddSingleton<WatchHistoryMenuStore>();
         serviceCollection.AddSingleton<WatchHistoryVisibilityStore>();
+        serviceCollection.AddSingleton<PluginLogStore>();
         serviceCollection.AddHostedService<FavoriteDislikeService>();
         serviceCollection.AddSingleton<ProgressCopier>();
         serviceCollection.AddSingleton<WebInjectionStatus>();

@@ -443,6 +443,20 @@
                 <section class="ps-panel">
                     <div class="ps-panel-header">
                         <div>
+                            <h2 class="sectionTitle">Plugin logs</h2>
+                            <div class="fieldDescription">Diagnostic entries for actions performed by Progress Sync, including favorite hiding and reconciliation.</div>
+                        </div>
+                        <div>
+                            <button id="psRefreshLogs" is="emby-button" type="button" class="raised"><span>Refresh</span></button>
+                            <button id="psClearLogs" is="emby-button" type="button" class="raised"><span>Clear</span></button>
+                        </div>
+                    </div>
+                    <pre id="psPluginLogs" style="max-height:24em;overflow:auto;margin:0;padding:1em;border:1px solid var(--ps-border);border-radius:8px;background:rgba(0,0,0,.18);white-space:pre-wrap;word-break:break-word;">Loading plugin logs…</pre>
+                    <p id="psPluginLogsStatus" class="fieldDescription ps-status" role="status" aria-live="polite"></p>
+                </section>
+                <section class="ps-panel">
+                    <div class="ps-panel-header">
+                        <div>
                             <h2 class="sectionTitle">Copy progress or start a sync</h2>
                             <div class="fieldDescription">Choose a title and users, then decide whether to copy progress once or keep it in sync.</div>
                         </div>

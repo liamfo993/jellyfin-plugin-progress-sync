@@ -21,6 +21,7 @@ export default function (view) {
     view.addEventListener('viewshow', function () {
         LibraryMenu.setTabs('WatchHistory', 3, getTabs);
         loadDislikeSettings();
+        loadPluginLogs();
     });
 
     const buttons = view.querySelector('#psDislikeButtonsEnabled');
@@ -28,6 +29,56 @@ export default function (view) {
     const save = view.querySelector('#psSaveDislikeSettings');
     const status = view.querySelector('#psDislikeSettingsStatus');
     const form = view.querySelector('#psDislikeSettingsForm');
+    const logs = view.querySelector('#psPluginLogs');
+    const logsStatus = view.querySelector('#psPluginLogsStatus');
+    const refreshLogs = view.querySelector('#psRefreshLogs');
+    const clearLogs = view.querySelector('#psClearLogs');
+
+    if (refreshLogs) {
+        refreshLogs.addEventListener('click', loadPluginLogs);
+    }
+    if (clearLogs) {
+        clearLogs.addEventListener('click', async function () {
+            clearLogs.disabled = true;
+            try {
+                await ApiClient.ajax({
+                    type: 'DELETE',
+                    url: ApiClient.getUrl('ProgressSync/Admin/PluginLogs')
+                });
+                await loadPluginLogs();
+            } catch (error) {
+                logsStatus.textContent = 'Could not clear plugin logs.';
+                console.warn('[ProgressSync]', 'could not clear plugin logs', error);
+            } finally {
+                clearLogs.disabled = false;
+            }
+        });
+    }
+
+    async function loadPluginLogs() {
+        if (!logs) return;
+        if (refreshLogs) refreshLogs.disabled = true;
+        try {
+            const entries = await ApiClient.getJSON(ApiClient.getUrl('ProgressSync/Admin/PluginLogs'));
+            if (!Array.isArray(entries) || entries.length === 0) {
+                logs.textContent = 'No plugin log entries yet.';
+            } else {
+                logs.textContent = entries.map(function (entry) {
+                    const timestamp = entry.TimestampUtc || entry.timestampUtc || '';
+                    const category = entry.Category || entry.category || 'plugin';
+                    const message = entry.Message || entry.message || '';
+                    return timestamp + ' [' + category + '] ' + message;
+                }).join('\n');
+            }
+            logsStatus.textContent = '';
+        } catch (error) {
+            logs.textContent = 'Could not load plugin logs.';
+            logsStatus.textContent = 'Plugin logs could not be loaded.';
+            console.warn('[ProgressSync]', 'could not load plugin logs', error);
+        } finally {
+            if (refreshLogs) refreshLogs.disabled = false;
+        }
+    }
 
     if (form) {
         form.addEventListener('submit', async function (event) {

@@ -53,6 +53,7 @@ public sealed class ProgressSyncController : ControllerBase
     private readonly WebInjectionStatus _injectionStatus;
     private readonly WatchHistoryMenuStore _watchHistoryMenu;
     private readonly WatchHistoryVisibilityStore _watchHistoryVisibility;
+    private readonly PluginLogStore _pluginLogs;
     private readonly ILogger<ProgressSyncController> _logger;
 
     /// <summary>
@@ -72,6 +73,7 @@ public sealed class ProgressSyncController : ControllerBase
     /// <param name="watchHistoryMenu">Whether Watch History is shown in Jellyfin's user menu.</param>
     /// <param name="watchHistoryVisibility">The per-user Watch History visibility settings.</param>
     /// <param name="logger">Instance of the <see cref="ILogger{ProgressSyncController}"/> interface.</param>
+    /// <param name="pluginLogs">The plugin diagnostic log.</param>
     public ProgressSyncController(
         ILibraryManager libraryManager,
         IUserManager userManager,
@@ -86,7 +88,8 @@ public sealed class ProgressSyncController : ControllerBase
         WebInjectionStatus injectionStatus,
         WatchHistoryMenuStore watchHistoryMenu,
         WatchHistoryVisibilityStore watchHistoryVisibility,
-        ILogger<ProgressSyncController> logger)
+        ILogger<ProgressSyncController> logger,
+        PluginLogStore? pluginLogs = null)
     {
         _libraryManager = libraryManager;
         _userManager = userManager;
@@ -101,7 +104,30 @@ public sealed class ProgressSyncController : ControllerBase
         _injectionStatus = injectionStatus;
         _watchHistoryMenu = watchHistoryMenu;
         _watchHistoryVisibility = watchHistoryVisibility;
+        _pluginLogs = pluginLogs ?? new PluginLogStore();
         _logger = logger;
+    }
+
+    /// <summary>Gets the plugin diagnostic log.</summary>
+    /// <returns>The newest plugin log entries first.</returns>
+    [HttpGet("Admin/PluginLogs")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<IReadOnlyList<PluginLogEntry>> GetPluginLogs()
+    {
+        return Ok(_pluginLogs.Entries);
+    }
+
+    /// <summary>Clears the plugin diagnostic log.</summary>
+    /// <returns>No content.</returns>
+    [HttpDelete("Admin/PluginLogs")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public ActionResult ClearPluginLogs()
+    {
+        _pluginLogs.Clear();
+        _logger.LogInformation("Progress Sync: administrator cleared the plugin diagnostic log");
+        return NoContent();
     }
 
     /// <summary>
