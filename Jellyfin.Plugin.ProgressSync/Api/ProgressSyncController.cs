@@ -754,10 +754,12 @@ public sealed class ProgressSyncController : ControllerBase
 
         _watchHistoryMenu.SetDislikeButtonsEnabled(settings.DislikeButtonsEnabled);
         _watchHistoryMenu.SetFavoriteDislikeEnabled(settings.FavoriteDislikeEnabled);
+        _watchHistoryMenu.SetPlaylistDislikeEnabled(settings.PlaylistDislikeEnabled);
         _logger.LogInformation(
-            "Progress Sync: administrator enabled dislike buttons={Buttons}, favorite dislikes={Favorites}",
+            "Progress Sync: administrator enabled dislike buttons={Buttons}, favorite dislikes={Favorites}, playlist dislikes={Playlists}",
             settings.DislikeButtonsEnabled,
-            settings.FavoriteDislikeEnabled);
+            settings.FavoriteDislikeEnabled,
+            settings.PlaylistDislikeEnabled);
         return NoContent();
     }
 
