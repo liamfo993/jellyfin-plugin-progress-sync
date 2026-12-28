@@ -1,14 +1,19 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.ProgressSync.Models;
 using Jellyfin.Plugin.ProgressSync.Services;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Playlists;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Playlists;
 using MediaBrowser.Model.Querying;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -509,6 +514,76 @@ public sealed class FavoriteDislikeServiceTests : IDisposable
 
         await service.ReconcileAsync(TestContext.Current.CancellationToken);
 
+        Assert.Empty(rules.Rules);
+    }
+
+    [Fact]
+    public async Task PlaylistModeAddsFavoriteToLikedSongsPlaylist()
+    {
+        var server = new FakeServer();
+        var user = server.AddUser("alice");
+        var song = new Audio { Id = Guid.NewGuid(), Name = "Song" };
+        server.Data[(user.Id, song.Id)] = new UserItemData { Key = "key", IsFavorite = true };
+
+        var settings = new WatchHistoryMenuStore(
+            Path.Combine(_directory, "settings.json"),
+            NullLogger<WatchHistoryMenuStore>.Instance);
+        settings.SetPlaylistDislikeEnabled(true);
+
+        var rules = new MediaVisibilityStore(
+            Path.Combine(_directory, "rules.json"),
+            NullLogger<MediaVisibilityStore>.Instance);
+        var visibility = new MediaVisibilityService(
+            server.Library.Object,
+            server.Users.Object,
+            rules,
+            NullLogger<MediaVisibilityService>.Instance);
+        var playlists = new Mock<IPlaylistManager>();
+        var liked = new Playlist
+        {
+            Id = Guid.NewGuid(),
+            Name = "Liked songs",
+            OwnerUserId = user.Id
+        };
+        playlists.Setup(manager => manager.GetPlaylists(user.Id))
+            .Returns([]);
+        playlists.Setup(manager => manager.CreatePlaylist(It.IsAny<PlaylistCreationRequest>()))
+            .ReturnsAsync(new PlaylistCreationResult(liked.Id.ToString("N")));
+        playlists.Setup(manager => manager.GetPlaylistForUser(user.Id, liked.Id))
+            .Returns(liked);
+        var appPaths = new Mock<IApplicationPaths>();
+        appPaths.SetupGet(paths => paths.PluginConfigurationsPath).Returns(_directory);
+        var automation = new PersonalVisibilityAutomationService(
+            appPaths.Object,
+            rules,
+            server.Library.Object);
+
+        var service = new FavoriteDislikeService(
+            server.UserData.Object,
+            settings,
+            rules,
+            visibility,
+            automation,
+            server.Users.Object,
+            server.Library.Object,
+            playlists.Object,
+            NullLogger<FavoriteDislikeService>.Instance,
+            new PluginLogStore());
+
+        await service.HandleAsync(new UserDataSaveEventArgs
+        {
+            UserId = user.Id,
+            Item = song,
+            UserData = new UserItemData { Key = "key", IsFavorite = true },
+            SaveReason = UserDataSaveReason.UpdateUserRating,
+            Keys = []
+        });
+
+        playlists.Verify(manager => manager.AddItemToPlaylistAsync(
+            liked.Id,
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(song.Id)),
+            null,
+            user.Id), Times.Once);
         Assert.Empty(rules.Rules);
     }
 
