@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data;
 using Jellyfin.Data.Enums;
@@ -53,6 +54,7 @@ public sealed class ProgressSyncController : ControllerBase
     private readonly WebInjectionStatus _injectionStatus;
     private readonly WatchHistoryMenuStore _watchHistoryMenu;
     private readonly WatchHistoryVisibilityStore _watchHistoryVisibility;
+    private readonly FavoriteDislikeService? _favoriteDislikes;
     private readonly PluginLogStore _pluginLogs;
     private readonly ILogger<ProgressSyncController> _logger;
 
@@ -74,6 +76,7 @@ public sealed class ProgressSyncController : ControllerBase
     /// <param name="watchHistoryVisibility">The per-user Watch History visibility settings.</param>
     /// <param name="logger">Instance of the <see cref="ILogger{ProgressSyncController}"/> interface.</param>
     /// <param name="pluginLogs">The plugin diagnostic log.</param>
+    /// <param name="favoriteDislikes">The favorite and playlist reconciliation service.</param>
     public ProgressSyncController(
         ILibraryManager libraryManager,
         IUserManager userManager,
@@ -89,7 +92,8 @@ public sealed class ProgressSyncController : ControllerBase
         WatchHistoryMenuStore watchHistoryMenu,
         WatchHistoryVisibilityStore watchHistoryVisibility,
         ILogger<ProgressSyncController> logger,
-        PluginLogStore? pluginLogs = null)
+        PluginLogStore? pluginLogs = null,
+        FavoriteDislikeService? favoriteDislikes = null)
     {
         _libraryManager = libraryManager;
         _userManager = userManager;
@@ -105,6 +109,7 @@ public sealed class ProgressSyncController : ControllerBase
         _watchHistoryMenu = watchHistoryMenu;
         _watchHistoryVisibility = watchHistoryVisibility;
         _pluginLogs = pluginLogs ?? new PluginLogStore();
+        _favoriteDislikes = favoriteDislikes;
         _logger = logger;
     }
 
@@ -740,12 +745,15 @@ public sealed class ProgressSyncController : ControllerBase
 
     /// <summary>Updates dislike-button and favorite-dislike settings.</summary>
     /// <param name="settings">The dislike settings.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>No content when saved.</returns>
     [HttpPost("Admin/DislikeSettings")]
     [Authorize(Policy = Policies.RequiresElevation)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult UpdateDislikeSettings([FromBody] WatchHistoryMenuSettings? settings)
+    public async Task<ActionResult> UpdateDislikeSettings(
+        [FromBody] WatchHistoryMenuSettings? settings,
+        CancellationToken cancellationToken)
     {
         if (settings is null)
         {
@@ -760,6 +768,12 @@ public sealed class ProgressSyncController : ControllerBase
             settings.DislikeButtonsEnabled,
             settings.FavoriteDislikeEnabled,
             settings.PlaylistDislikeEnabled);
+        if (settings.PlaylistDislikeEnabled && _favoriteDislikes is not null)
+        {
+            await _favoriteDislikes.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+            _pluginLogs.Add("favorites", "Playlist reconciliation ran immediately after enabling playlist dislikes.");
+        }
+
         return NoContent();
     }
 

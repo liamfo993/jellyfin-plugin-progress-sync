@@ -370,6 +370,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
     {
         if (_userManager is null || _libraryManager is null || _playlistManager is null)
         {
+            _log.Add("favorites", "Playlist reconciliation skipped: Jellyfin playlist, user, or library dependencies were unavailable.");
             return;
         }
 
@@ -379,6 +380,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
             var likedPlaylist = await EnsureMusicPlaylistAsync(user.Id, "Liked songs", cancellationToken).ConfigureAwait(false);
             if (hidePlaylist is null || likedPlaylist is null)
             {
+                _log.Add("favorites", $"Playlist reconciliation skipped user={user.Id}: one or both music playlists could not be found or created.");
                 continue;
             }
 
@@ -477,21 +479,44 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
             return existing;
         }
 
-        var result = await _playlistManager.CreatePlaylist(new PlaylistCreationRequest
+        try
         {
-            Name = name,
-            ItemIdList = [],
-            MediaType = Jellyfin.Data.Enums.MediaType.Audio,
-            UserId = userId,
-            Public = false
-        }).ConfigureAwait(false);
+            var result = await _playlistManager.CreatePlaylist(new PlaylistCreationRequest
+            {
+                Name = name,
+                ItemIdList = [],
+                MediaType = Jellyfin.Data.Enums.MediaType.Audio,
+                UserId = userId,
+                Public = false
+            }).ConfigureAwait(false);
 
-        if (!Guid.TryParse(result.Id, out var playlistId))
+            if (Guid.TryParse(result.Id, out var playlistId))
+            {
+                var created = _playlistManager.GetPlaylistForUser(userId, playlistId);
+                if (created is not null)
+                {
+                    _log.Add("favorites", $"Created playlist: user={userId}, name={name}, playlist={playlistId}.");
+                    return created;
+                }
+            }
+
+            var found = _playlistManager.GetPlaylists(userId)
+                .FirstOrDefault(playlist => string.Equals(playlist.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (found is not null)
+            {
+                _log.Add("favorites", $"Created playlist: user={userId}, name={name}, playlist={found.Id}.");
+                return found;
+            }
+
+            _log.Add("favorites", $"Playlist creation returned no resolvable playlist: user={userId}, name={name}, result={result.Id}.");
+        }
+        catch (Exception ex)
         {
-            return null;
+            _log.Add("favorites", $"Could not create playlist: user={userId}, name={name}, error={ex.Message}");
+            _logger.LogError(ex, "Progress Sync: could not create {PlaylistName} playlist for user {UserId}", name, userId);
         }
 
-        return _playlistManager.GetPlaylistForUser(userId, playlistId);
+        return null;
     }
 
     private static HashSet<Guid> GetPlaylistItemIds(Playlist playlist, User user)
