@@ -9,6 +9,14 @@
         "imageUrl": "https://raw.githubusercontent.com/liamfo993/jellyfin-plugin-progress-sync/main/logo.png",
         "versions": [
             {
+                "version": "1.0.74.0",
+                "changelog": "Keep Jellyfin favorites synchronized with each user's Liked songs playlist without interfering with personal hide behavior.",
+                "targetAbi": "12.1.0.0",
+                "sourceUrl": "https://github.com/liamfo993/jellyfin-plugin-progress-sync/releases/download/v1.0.74.0/progress-sync_1.0.74.0.zip",
+                "checksum": "035d7cff6bcf02e62437011b1c43e9ce",
+                "timestamp": "2026-12-28T11:10:54Z"
+            },
+            {
                 "version": "1.0.73.0",
                 "changelog": "Fix per-user playlist creation by reconciling Liked songs and Hide for me immediately when the Media Visibility toggle is enabled, and add creation diagnostics.",
                 "targetAbi": "12.1.0.0",
