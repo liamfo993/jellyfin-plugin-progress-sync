@@ -221,6 +221,36 @@
             </div>
 
             <section class="ps-panel">
+                <div class="ps-panel-header">
+                    <h2 class="sectionTitle">Dislike controls</h2>
+                    <div class="fieldDescription">Control Jellyfin dislike buttons and the playlist-based music hiding integration.</div>
+                </div>
+                <form id="psDislikeSettingsForm">
+                    <label class="checkboxContainer">
+                        <input id="psDislikeButtonsEnabled" type="checkbox" is="emby-checkbox" disabled>
+                        <span>Enable movie and series dislike buttons in Jellyfin</span>
+                    </label>
+                    <label class="checkboxContainer">
+                        <input id="psPlaylistDislikeEnabled" type="checkbox" is="emby-checkbox" disabled>
+                        <span>Create Liked songs and Hide for me playlists for each user</span>
+                    </label>
+                    <div class="fieldDescription">Favorites remain available independently for favorite music. Adding songs or albums to Hide for me hides them for that user.</div>
+                    <p id="psDislikeSettingsStatus" class="fieldDescription ps-status" role="status" aria-live="polite"></p>
+                    <button id="psSaveDislikeSettings" type="submit" is="emby-button" class="raised button-submit" disabled><span>Save dislike settings</span></button>
+                </form>
+            </section>
+
+            <section class="ps-panel">
+                <div class="ps-actions">
+                    <h2 class="sectionTitle" style="margin-right:auto">Plugin logs</h2>
+                    <button id="psRefreshLogs" type="button" is="emby-button" class="raised"><span>Refresh</span></button>
+                    <button id="psClearLogs" type="button" is="emby-button" class="raised"><span>Clear</span></button>
+                </div>
+                <pre id="psPluginLogs" style="max-height:24em;overflow:auto;margin:.8em 0;padding:1em;border:1px solid var(--ps-border);border-radius:8px;background:rgba(0,0,0,.18);white-space:pre-wrap;word-break:break-word;">Loading plugin logs…</pre>
+                <p id="psPluginLogsStatus" class="fieldDescription ps-status" role="status" aria-live="polite"></p>
+            </section>
+
+            <section class="ps-panel">
                 <h2 class="sectionTitle">Add a hide rule</h2>
                 <div class="fieldDescription">Browse posters or search by title, then check every item to hide. In Series, choose an entire series (the default) or select individual episodes.</div>
                 <div class="ps-type-tabs" role="tablist" aria-label="Media search type">

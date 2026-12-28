@@ -50,8 +50,106 @@ export default function (view) {
     view.addEventListener('viewshow', function () {
         LibraryMenu.setTabs('WatchHistory', 4, getTabs);
         loadSettings();
+        loadDislikeSettings();
+        loadPluginLogs();
         loadBrowseItems(false);
     });
+
+    const dislikeButtons = page.querySelector('#psDislikeButtonsEnabled');
+    const playlistDislike = page.querySelector('#psPlaylistDislikeEnabled');
+    const dislikeSave = page.querySelector('#psSaveDislikeSettings');
+    const dislikeStatus = page.querySelector('#psDislikeSettingsStatus');
+    const pluginLogs = page.querySelector('#psPluginLogs');
+    const pluginLogsStatus = page.querySelector('#psPluginLogsStatus');
+    const refreshLogs = page.querySelector('#psRefreshLogs');
+    const clearLogs = page.querySelector('#psClearLogs');
+
+    page.querySelector('#psDislikeSettingsForm').addEventListener('submit', async function (event) {
+        event.preventDefault();
+        dislikeSave.disabled = true;
+        dislikeStatus.textContent = 'Saving dislike settings…';
+        try {
+            const current = await ApiClient.getJSON(ApiClient.getUrl('ProgressSync/WatchHistoryMenu'));
+            await ApiClient.ajax({
+                type: 'POST',
+                url: ApiClient.getUrl('ProgressSync/Admin/DislikeSettings'),
+                data: JSON.stringify({
+                    Enabled: current.Enabled,
+                    RatingsEnabled: current.RatingsEnabled,
+                    DislikeButtonsEnabled: dislikeButtons.checked,
+                    FavoriteDislikeEnabled: false,
+                    PlaylistDislikeEnabled: playlistDislike.checked
+                }),
+                contentType: 'application/json'
+            });
+            window.dispatchEvent(new CustomEvent('progressSync:watchHistoryMenuChanged', {
+                detail: { Enabled: current.Enabled, DislikeButtonsEnabled: dislikeButtons.checked }
+            }));
+            dislikeStatus.textContent = 'Dislike settings saved.';
+        } catch (error) {
+            dislikeStatus.textContent = 'Could not save dislike settings.';
+            console.warn('[ProgressSync]', 'could not save dislike settings', error);
+        } finally {
+            dislikeSave.disabled = false;
+        }
+    });
+
+    refreshLogs.addEventListener('click', loadPluginLogs);
+    clearLogs.addEventListener('click', async function () {
+        clearLogs.disabled = true;
+        try {
+            await ApiClient.ajax({
+                type: 'DELETE',
+                url: ApiClient.getUrl('ProgressSync/Admin/PluginLogs')
+            });
+            await loadPluginLogs();
+        } catch (error) {
+            pluginLogsStatus.textContent = 'Could not clear plugin logs.';
+            console.warn('[ProgressSync]', 'could not clear plugin logs', error);
+        } finally {
+            clearLogs.disabled = false;
+        }
+    });
+
+    async function loadDislikeSettings() {
+        dislikeButtons.disabled = true;
+        playlistDislike.disabled = true;
+        dislikeSave.disabled = true;
+        try {
+            const settings = await ApiClient.getJSON(ApiClient.getUrl('ProgressSync/WatchHistoryMenu'));
+            dislikeButtons.checked = settings.DislikeButtonsEnabled !== false;
+            playlistDislike.checked = settings.PlaylistDislikeEnabled === true;
+            dislikeButtons.disabled = false;
+            playlistDislike.disabled = false;
+            dislikeSave.disabled = false;
+            dislikeStatus.textContent = '';
+        } catch (error) {
+            dislikeStatus.textContent = 'Could not load dislike settings.';
+            console.warn('[ProgressSync]', 'could not load dislike settings', error);
+        }
+    }
+
+    async function loadPluginLogs() {
+        refreshLogs.disabled = true;
+        try {
+            const entries = await ApiClient.getJSON(ApiClient.getUrl('ProgressSync/Admin/PluginLogs'));
+            pluginLogs.textContent = Array.isArray(entries) && entries.length
+                ? entries.map(function (entry) {
+                    const timestamp = entry.TimestampUtc || entry.timestampUtc || '';
+                    const category = entry.Category || entry.category || 'plugin';
+                    const message = entry.Message || entry.message || '';
+                    return timestamp + ' [' + category + '] ' + message;
+                }).join('\n')
+                : 'No plugin log entries yet.';
+            pluginLogsStatus.textContent = '';
+        } catch (error) {
+            pluginLogs.textContent = 'Could not load plugin logs.';
+            pluginLogsStatus.textContent = 'Plugin logs could not be loaded.';
+            console.warn('[ProgressSync]', 'could not load plugin logs', error);
+        } finally {
+            refreshLogs.disabled = false;
+        }
+    }
 
     mediaTabs.forEach(function (button) {
         button.addEventListener('click', function () {

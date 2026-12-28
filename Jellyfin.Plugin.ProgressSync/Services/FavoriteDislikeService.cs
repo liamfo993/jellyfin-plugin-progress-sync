@@ -10,7 +10,9 @@ using Jellyfin.Plugin.ProgressSync.Models;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Playlists;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Playlists;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -32,6 +34,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly IUserManager? _userManager;
     private readonly ILibraryManager? _libraryManager;
+    private readonly IPlaylistManager? _playlistManager;
     private CancellationTokenSource? _stopping;
     private Task? _runTask;
 
@@ -57,6 +60,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         _log = new PluginLogStore();
         _userManager = null;
         _libraryManager = null;
+        _playlistManager = null;
     }
 
     /// <summary>Initializes a new instance of the <see cref="FavoriteDislikeService"/> class for reconciliation.</summary>
@@ -85,6 +89,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         _log = new PluginLogStore();
         _userManager = userManager;
         _libraryManager = libraryManager;
+        _playlistManager = null;
     }
 
     /// <summary>Initializes a new instance of the <see cref="FavoriteDislikeService"/> class.</summary>
@@ -95,6 +100,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
     /// <param name="automation">The personal visibility automation service.</param>
     /// <param name="userManager">The Jellyfin user manager.</param>
     /// <param name="libraryManager">The Jellyfin library manager.</param>
+    /// <param name="playlistManager">The Jellyfin playlist manager.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="log">The plugin diagnostic log.</param>
     [ActivatorUtilitiesConstructor]
@@ -106,6 +112,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         PersonalVisibilityAutomationService automation,
         IUserManager userManager,
         ILibraryManager libraryManager,
+        IPlaylistManager playlistManager,
         ILogger<FavoriteDislikeService> logger,
         PluginLogStore log)
     {
@@ -118,6 +125,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         _log = log;
         _userManager = userManager;
         _libraryManager = libraryManager;
+        _playlistManager = playlistManager;
     }
 
     /// <inheritdoc />
@@ -199,6 +207,17 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         var changedIds = new System.Collections.Generic.HashSet<Guid>();
         try
         {
+            if (_settings.Current.PlaylistDislikeEnabled)
+            {
+                await ReconcilePlaylistsAsync(changedIds, cancellationToken).ConfigureAwait(false);
+                if (changedIds.Count > 0)
+                {
+                    await _visibility.ApplyAsync(changedIds, cancellationToken).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
             if (!_settings.Current.FavoriteDislikeEnabled)
             {
                 var disabledRules = _store.Rules
@@ -345,6 +364,144 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         }
     }
 
+    private async Task ReconcilePlaylistsAsync(
+        HashSet<Guid> changedIds,
+        CancellationToken cancellationToken)
+    {
+        if (_userManager is null || _libraryManager is null || _playlistManager is null)
+        {
+            return;
+        }
+
+        foreach (var user in _userManager.GetUsers())
+        {
+            var hidePlaylist = await EnsureMusicPlaylistAsync(user.Id, "Hide for me", cancellationToken).ConfigureAwait(false);
+            var likedPlaylist = await EnsureMusicPlaylistAsync(user.Id, "Liked songs", cancellationToken).ConfigureAwait(false);
+            if (hidePlaylist is null || likedPlaylist is null)
+            {
+                continue;
+            }
+
+            var hideIds = GetPlaylistItemIds(hidePlaylist, user);
+            foreach (var itemId in hideIds)
+            {
+                var existing = _store.Rules.FirstOrDefault(rule =>
+                    rule.UserId == user.Id
+                    && rule.ItemId == itemId
+                    && rule.PersonalItemName is not null);
+                if (existing is not null)
+                {
+                    continue;
+                }
+
+                var item = _libraryManager.GetItemById<BaseItem>(itemId, user);
+                if (item is not (Audio or MusicAlbum))
+                {
+                    continue;
+                }
+
+                var rule = _store.AddPersonal(new MediaVisibilityRule(
+                    Guid.NewGuid(),
+                    itemId,
+                    user.Id,
+                    null,
+                    null,
+                    null,
+                    null,
+                    DateTime.UtcNow)
+                {
+                    PersonalItemName = item.Name,
+                    PersonalItemType = item is MusicAlbum ? "MusicAlbum" : "Audio",
+                    IsFavoriteDislike = true
+                });
+                if (rule.Id != Guid.Empty)
+                {
+                    changedIds.Add(itemId);
+                }
+            }
+
+            foreach (var rule in _store.Rules
+                .Where(rule => rule.UserId == user.Id
+                    && rule.IsFavoriteDislike
+                    && !hideIds.Contains(rule.ItemId))
+                .ToArray())
+            {
+                _store.RemovePersonal(rule.Id, user.Id);
+                changedIds.Add(rule.ItemId);
+            }
+
+            var likedIds = GetPlaylistItemIds(likedPlaylist, user);
+            var favoriteIds = new HashSet<Guid>(likedIds);
+            foreach (var item in _libraryManager.GetItemsResult(new InternalItemsQuery(user)
+            {
+                Recursive = true,
+                IncludeItemTypes = [BaseItemKind.Audio, BaseItemKind.MusicAlbum],
+                EnableTotalRecordCount = false
+            }).Items.Where(item => item is Audio or MusicAlbum))
+            {
+                var data = _userDataManager.GetUserDataBatch([item], user).GetValueOrDefault(item.Id);
+                if (data?.IsFavorite == true)
+                {
+                    favoriteIds.Add(item.Id);
+                }
+            }
+
+            var missingLikedIds = favoriteIds
+                .Where(itemId => !likedIds.Contains(itemId))
+                .ToArray();
+            if (missingLikedIds.Length > 0)
+            {
+                await _playlistManager.AddItemToPlaylistAsync(
+                    likedPlaylist.Id,
+                    missingLikedIds,
+                    null,
+                    user.Id).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<Playlist?> EnsureMusicPlaylistAsync(
+        Guid userId,
+        string name,
+        CancellationToken cancellationToken)
+    {
+        if (_playlistManager is null)
+        {
+            return null;
+        }
+
+        var existing = _playlistManager.GetPlaylists(userId)
+            .FirstOrDefault(playlist => string.Equals(playlist.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var result = await _playlistManager.CreatePlaylist(new PlaylistCreationRequest
+        {
+            Name = name,
+            ItemIdList = [],
+            MediaType = Jellyfin.Data.Enums.MediaType.Audio,
+            UserId = userId,
+            Public = false
+        }).ConfigureAwait(false);
+
+        if (!Guid.TryParse(result.Id, out var playlistId))
+        {
+            return null;
+        }
+
+        return _playlistManager.GetPlaylistForUser(userId, playlistId);
+    }
+
+    private static HashSet<Guid> GetPlaylistItemIds(Playlist playlist, User user)
+    {
+        return playlist.GetLinkedChildren(user)
+            .Select(item => item.Id)
+            .Where(itemId => itemId != Guid.Empty)
+            .ToHashSet();
+    }
+
     private async Task<bool> IsFavoriteFalseConfirmedAsync(
         BaseItem item,
         User user,
@@ -380,6 +537,12 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
 
     internal async Task HandleAsync(UserDataSaveEventArgs e)
     {
+        if (_settings.Current.PlaylistDislikeEnabled)
+        {
+            _log.Add("favorites", $"Ignored favorite event while playlist mode is enabled: user={e.UserId}, item={e.Item?.Id}.");
+            return;
+        }
+
         if (e.UserData is null)
         {
             _log.Add("favorites", $"Favorite event ignored: user={e.UserId}, item={e.Item?.Id}, reason=UserData was null.");

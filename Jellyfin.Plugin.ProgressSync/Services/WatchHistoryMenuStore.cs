@@ -84,6 +84,16 @@ public sealed class WatchHistoryMenuStore
         }
     }
 
+    /// <summary>Updates whether per-user liked and hide playlists are maintained.</summary>
+    /// <param name="enabled">Whether playlist dislike behavior is enabled.</param>
+    public void SetPlaylistDislikeEnabled(bool enabled)
+    {
+        lock (_writeLock)
+        {
+            Save(_current with { PlaylistDislikeEnabled = enabled });
+        }
+    }
+
     /// <summary>Persists and publishes settings.</summary>
     /// <param name="settings">The settings to save.</param>
     public void Save(WatchHistoryMenuSettings settings)
