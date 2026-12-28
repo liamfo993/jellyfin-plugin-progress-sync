@@ -15,6 +15,7 @@ using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Playlists;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -35,6 +36,8 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
     private readonly MediaVisibilityService _service;
     private readonly PersonalVisibilityAutomationService? _automation;
     private readonly IUserDataManager? _userDataManager;
+    private readonly IPlaylistManager? _playlistManager;
+    private readonly WatchHistoryMenuStore? _watchHistorySettings;
     private readonly PluginLogStore? _log;
 
     /// <summary>Initializes a new instance of the <see cref="PersonalMusicVisibilityController"/> class.</summary>
@@ -57,6 +60,8 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
     /// <param name="service">The visibility service.</param>
     /// <param name="automation">The personal visibility automation service.</param>
     /// <param name="userDataManager">The optional user data manager.</param>
+    /// <param name="playlistManager">The optional Jellyfin playlist manager.</param>
+    /// <param name="watchHistorySettings">The optional Watch History menu settings.</param>
     /// <param name="log">The optional plugin diagnostic log.</param>
     [ActivatorUtilitiesConstructor]
     public PersonalMusicVisibilityController(
@@ -66,11 +71,15 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
         MediaVisibilityService service,
         PersonalVisibilityAutomationService automation,
         IUserDataManager? userDataManager = null,
+        IPlaylistManager? playlistManager = null,
+        WatchHistoryMenuStore? watchHistorySettings = null,
         PluginLogStore? log = null)
         : this(users, library, store, service)
     {
         _automation = automation;
         _userDataManager = userDataManager;
+        _playlistManager = playlistManager;
+        _watchHistorySettings = watchHistorySettings;
         _log = log;
     }
 
@@ -258,6 +267,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
 
         MediaVisibilityRule? removedSync = null;
         var favoriteCleared = false;
+        var hidePlaylistRemoved = false;
         try
         {
             if (rule.IsFavoriteDislike)
@@ -266,6 +276,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             }
 
             favoriteCleared = await ClearFavoriteHideSourceAsync(rule, user, cancellationToken).ConfigureAwait(false);
+            hidePlaylistRemoved = await RemoveHidePlaylistSourceAsync(rule, user, cancellationToken).ConfigureAwait(false);
             if (_automation is not null)
             {
                 removedSync = await _automation.OnUnhideAsync(rule, cancellationToken).ConfigureAwait(false);
@@ -284,6 +295,11 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             if (favoriteCleared)
             {
                 await RestoreFavoriteHideSourceAsync(rule, user, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (hidePlaylistRemoved)
+            {
+                await RestoreHidePlaylistSourceAsync(rule, user, cancellationToken).ConfigureAwait(false);
             }
 
             if (removedSync is not null)
@@ -333,6 +349,65 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             UserDataSaveReason.UpdateUserRating,
             cancellationToken);
         return Task.FromResult(true);
+    }
+
+    private async Task<bool> RemoveHidePlaylistSourceAsync(MediaVisibilityRule rule, User user, CancellationToken cancellationToken)
+    {
+        if (!rule.IsFavoriteDislike
+            || _playlistManager is null
+            || _watchHistorySettings?.Current.PlaylistDislikeEnabled != true)
+        {
+            return false;
+        }
+
+        var playlist = _playlistManager.GetPlaylists(user.Id)
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, "Hide for me", StringComparison.OrdinalIgnoreCase));
+        if (playlist is null)
+        {
+            return false;
+        }
+
+        var containsItem = GetPlaylistItemIds(playlist, user).Contains(rule.ItemId);
+        if (!containsItem)
+        {
+            return false;
+        }
+
+        await _playlistManager.RemoveItemFromPlaylistAsync(
+            playlist.Id.ToString("N"),
+            [rule.ItemId.ToString("N")]).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task RestoreHidePlaylistSourceAsync(MediaVisibilityRule rule, User user, CancellationToken cancellationToken)
+    {
+        if (!rule.IsFavoriteDislike
+            || _playlistManager is null
+            || _watchHistorySettings?.Current.PlaylistDislikeEnabled != true)
+        {
+            return;
+        }
+
+        var playlist = _playlistManager.GetPlaylists(user.Id)
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, "Hide for me", StringComparison.OrdinalIgnoreCase));
+        if (playlist is null)
+        {
+            return;
+        }
+
+        await _playlistManager.AddItemToPlaylistAsync(
+            playlist.Id,
+            [rule.ItemId],
+            null,
+            user.Id).ConfigureAwait(false);
+    }
+
+    private static HashSet<Guid> GetPlaylistItemIds(Playlist playlist, User user)
+    {
+        return playlist.GetLinkedChildren(user)
+            .Select(item => item.Id)
+            .Where(itemId => itemId != Guid.Empty)
+            .ToHashSet();
     }
 
     private Task RestoreFavoriteHideSourceAsync(MediaVisibilityRule rule, User user, CancellationToken cancellationToken)
@@ -402,6 +477,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
 
         MediaVisibilityRule? removedSync = null;
         var favoriteCleared = false;
+        var hidePlaylistRemoved = false;
         try
         {
             if (rule.IsFavoriteDislike)
@@ -410,6 +486,7 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             }
 
             favoriteCleared = await ClearFavoriteHideSourceAsync(rule, owner, cancellationToken).ConfigureAwait(false);
+            hidePlaylistRemoved = await RemoveHidePlaylistSourceAsync(rule, owner, cancellationToken).ConfigureAwait(false);
             if (_automation is not null)
             {
                 removedSync = await _automation.OnUnhideAsync(rule, cancellationToken).ConfigureAwait(false);
@@ -428,6 +505,11 @@ public sealed class PersonalMusicVisibilityController : ControllerBase
             if (favoriteCleared)
             {
                 await RestoreFavoriteHideSourceAsync(rule, owner, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (hidePlaylistRemoved)
+            {
+                await RestoreHidePlaylistSourceAsync(rule, owner, cancellationToken).ConfigureAwait(false);
             }
 
             if (removedSync is not null)

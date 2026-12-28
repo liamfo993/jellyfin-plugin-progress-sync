@@ -387,6 +387,26 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
             var hideIds = GetPlaylistItemIds(hidePlaylist, user);
             foreach (var itemId in hideIds)
             {
+                if (_store.IsFavoriteHideSuppressed(user.Id, itemId))
+                {
+                    await _playlistManager.RemoveItemFromPlaylistAsync(
+                        hidePlaylist.Id.ToString("N"),
+                        [itemId.ToString("N")]).ConfigureAwait(false);
+                    changedIds.Add(itemId);
+
+                    var suppressedRule = _store.Rules.FirstOrDefault(rule =>
+                        rule.UserId == user.Id
+                        && rule.ItemId == itemId
+                        && rule.PersonalItemName is not null
+                        && rule.IsFavoriteDislike);
+                    if (suppressedRule is not null)
+                    {
+                        _store.RemovePersonal(suppressedRule.Id, user.Id);
+                    }
+
+                    continue;
+                }
+
                 var existing = _store.Rules.FirstOrDefault(rule =>
                     rule.UserId == user.Id
                     && rule.ItemId == itemId

@@ -293,6 +293,8 @@ public sealed class PersonalMusicVisibilityControllerTests : IDisposable
             _service,
             null!,
             _server.UserData.Object,
+            null,
+            null,
             new PluginLogStore())
         {
             ControllerContext = new ControllerContext
