@@ -433,7 +433,7 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
             }
 
             var likedIds = GetPlaylistItemIds(likedPlaylist, user);
-            var favoriteIds = new HashSet<Guid>(likedIds);
+            var favoriteIds = new HashSet<Guid>();
             foreach (var item in _libraryManager.GetItemsResult(new InternalItemsQuery(user)
             {
                 Recursive = true,
@@ -445,6 +445,32 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
                 if (data?.IsFavorite == true)
                 {
                     favoriteIds.Add(item.Id);
+                }
+            }
+
+            foreach (var likedId in likedIds)
+            {
+                var item = _libraryManager.GetItemById<BaseItem>(likedId, user);
+                if (item is not (Audio or MusicAlbum))
+                {
+                    continue;
+                }
+
+                favoriteIds.Add(likedId);
+                var data = _userDataManager.GetUserDataBatch([item], user).GetValueOrDefault(item.Id);
+                if (data?.IsFavorite != true)
+                {
+                    var updated = data ?? new MediaBrowser.Controller.Entities.UserItemData
+                    {
+                        Key = item.Id.ToString("N")
+                    };
+                    updated.IsFavorite = true;
+                    _userDataManager.SaveUserData(
+                        user,
+                        item,
+                        updated,
+                        UserDataSaveReason.UpdateUserRating,
+                        cancellationToken);
                 }
             }
 
@@ -560,14 +586,57 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         return true;
     }
 
-    internal async Task HandleAsync(UserDataSaveEventArgs e)
+    private async Task MirrorFavoriteToLikedPlaylistAsync(UserDataSaveEventArgs e)
     {
-        if (_settings.Current.PlaylistDislikeEnabled)
+        if (_playlistManager is null || _userManager is null)
         {
-            _log.Add("favorites", $"Ignored favorite event while playlist mode is enabled: user={e.UserId}, item={e.Item?.Id}.");
+            _log.Add("favorites", $"Liked playlist mirror skipped: user={e.UserId}, item={e.Item?.Id}, reason=playlist or user dependency unavailable.");
             return;
         }
 
+        var user = _userManager.GetUserById(e.UserId);
+        if (user is null)
+        {
+            _log.Add("favorites", $"Liked playlist mirror skipped: user={e.UserId}, item={e.Item?.Id}, reason=user not found.");
+            return;
+        }
+
+        var likedPlaylist = await EnsureMusicPlaylistAsync(user.Id, "Liked songs", CancellationToken.None).ConfigureAwait(false);
+        if (likedPlaylist is null)
+        {
+            _log.Add("favorites", $"Liked playlist mirror failed: user={user.Id}, item={e.Item?.Id}, reason=Liked songs playlist unavailable.");
+            return;
+        }
+
+        var current = _userDataManager.GetUserDataBatch([e.Item], user).GetValueOrDefault(e.Item.Id);
+        var isFavorite = current?.IsFavorite ?? e.UserData.IsFavorite;
+        var likedIds = GetPlaylistItemIds(likedPlaylist, user);
+        if (isFavorite == true)
+        {
+            if (!likedIds.Contains(e.Item.Id))
+            {
+                await _playlistManager.AddItemToPlaylistAsync(
+                    likedPlaylist.Id,
+                    [e.Item.Id],
+                    null,
+                    user.Id).ConfigureAwait(false);
+                _log.Add("favorites", $"Liked playlist added favorite: user={user.Id}, item={e.Item.Id} ({e.Item.Name}).");
+            }
+        }
+        else
+        {
+            if (likedIds.Contains(e.Item.Id))
+            {
+                await _playlistManager.RemoveItemFromPlaylistAsync(
+                    likedPlaylist.Id.ToString("N"),
+                    [e.Item.Id.ToString("N")]).ConfigureAwait(false);
+                _log.Add("favorites", $"Liked playlist removed unfavorite: user={user.Id}, item={e.Item.Id} ({e.Item.Name}).");
+            }
+        }
+    }
+
+    internal async Task HandleAsync(UserDataSaveEventArgs e)
+    {
         if (e.UserData is null)
         {
             _log.Add("favorites", $"Favorite event ignored: user={e.UserId}, item={e.Item?.Id}, reason=UserData was null.");
@@ -581,6 +650,17 @@ public sealed class FavoriteDislikeService : IHostedService, IDisposable
         }
 
         var eventIsFavorite = e.UserData.IsFavorite;
+        if (_settings.Current.PlaylistDislikeEnabled
+            && e.SaveReason == UserDataSaveReason.UpdateUserRating)
+        {
+            await MirrorFavoriteToLikedPlaylistAsync(e).ConfigureAwait(false);
+        }
+
+        if (_settings.Current.PlaylistDislikeEnabled)
+        {
+            return;
+        }
+
         if (!_settings.Current.FavoriteDislikeEnabled)
         {
             _log.Add("favorites", $"Ignored favorite event while disabled: user={e.UserId}, item={e.Item.Id} ({e.Item.Name}).");
